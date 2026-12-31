@@ -6,7 +6,7 @@ import { TIMED } from './theme.js';
 export const SECONDS = 90, LENGTH = SECONDS * 1000;
 export const COUNTDOWN = 4000; // from "both ready" to GO!: 3, 2, 1 and a moment to look up
 export const SETTLE = 1500; // after the bell, slices that were already on their way still count
-export const AWAY = 20000; // how long a player may be gone before the other one wins
+export const AWAY = 30000; // how long a player may be gone before the other one wins
 export const BOMB = 10; // points a bomb costs
 const COMBO = 380, TOGETHER = 50; // ms between two slices of one swipe, and of two hands at the same moment
 const FLIGHT = 3100, SLACK = 1500, FREEZE = TIMED.freeze.secs * 1000 * 0.6; // how long a fruit can be in the air; Freeze makes it longer

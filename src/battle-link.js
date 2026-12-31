@@ -5,7 +5,7 @@ export const SITE = 'https://fruit-slice-seven.vercel.app';
 const home = /^https?:$/.test(location.protocol) ? location.origin : SITE;
 export const serverUrl = () => (__DEBUG__ && window.__battle) || home.replace(/^http/, 'ws') + '/api/battle';
 export const inviteUrl = (code) => `${home}/#${code}`;
-const DEAD = 7000, OLD = 120000; // no answer for so long: the line is dead. A line this old is swapped for a new one between matches, because the server's lines live five minutes
+const DEAD = 7000, SLOW = 4000, OPENING = 25000, OLD = 120000; // no answer for so long: the line is dead. A line this old is swapped for a new one between matches, because the server's lines live five minutes
 const KEY = 'fs.room', store = { get: () => { try { return JSON.parse(sessionStorage.getItem(KEY)); } catch { return null; } }, set: (v) => { try { if (v) sessionStorage.setItem(KEY, JSON.stringify(v)); else sessionStorage.removeItem(KEY); } catch { /* private window */ } } };
 
 export class Link {
@@ -20,7 +20,7 @@ export class Link {
   make() { this.enter({ k: 'make' }); } join(code) { this.enter({ k: 'join', code: cleanCode(code) }); } rejoin({ code, token }) { this.enter({ k: 'back', code, token, have: 0 }); }
   enter(first) { this.drop(); this.first = first; this.tries = 0; this.samples = []; this.list = []; this.got = this.sent = this.round = 0; this.playing = false; this.set('opening'); this.open(first); clearInterval(this.beat); this.beat = setInterval(() => this.tick(), 1000); }
   /** Forget everything: no room, no line. */
-  drop() { clearInterval(this.beat); clearTimeout(this.again); const w = this.ws; this.ws = null; this.seat = null; this.first = null; w?.close(); store.set(null); this.set('off'); }
+  drop() { clearInterval(this.beat); clearTimeout(this.again); const w = this.ws; this.ws = null; this.seat = null; this.first = null; w?.close(); this.spare?.close(); this.spare = null; store.set(null); this.set('off'); }
   leave() { this.say({ k: 'leave' }); const w = this.ws; this.ws = null; setTimeout(() => w?.close(), 300); this.drop(); }
 
   open(first, spare = false) {
@@ -32,14 +32,14 @@ export class Link {
   /** The line broke. With a seat we go on trying; the game plays on meanwhile. */
   fail() {
     this.ws = null; if (!this.first) return; this.tries++; if (!this.seat && this.tries > 5) { this.drop(); this.hear('no', { why: 'line' }); return; } this.set(this.seat ? 'lost' : 'opening');
-    clearTimeout(this.again); this.again = setTimeout(() => this.open(this.seat ? this.backNote() : this.first), Math.min(3000, 250 * 2 ** Math.min(5, this.tries)));
+    clearTimeout(this.again); this.again = setTimeout(() => { if (!this.ws) this.open(this.seat ? this.backNote() : this.first); }, Math.min(3000, 250 * 2 ** Math.min(5, this.tries)));
   }
   backNote() { return { k: 'back', code: this.seat.code, token: this.seat.token, have: 1 }; }
 
   take(m, w) {
     if (m.k === 'pong') { this.clock(m); return; }
     if (m.k === 'seat') {
-      if (w === this.spare) { const old = this.ws; this.ws = w; this.spare = null; old?.close(); } this.tries = this.lost = 0; this.seat = { code: m.code, token: m.token, me: m.me }; store.set(this.seat); this.set('on');
+      if (w === this.spare) { const old = this.ws; this.ws = w; this.spare = null; clearTimeout(this.again); old?.close(); } this.tries = this.lost = 0; this.seat = { code: m.code, token: m.token, me: m.me }; store.set(this.seat); this.set('on');
       if (m.back) this.sent = Math.min(this.sent, this.got); this.hear('seat', m); return;
     }
     if (m.k === 'no') {
@@ -62,8 +62,10 @@ export class Link {
   /** The answer that travelled fastest tells the server's time best. */
   clock({ c, s }) { const t = performance.now(), trip = t - c; this.samples.push({ trip, offset: s + trip / 2 - Date.now() }); if (this.samples.length > 12) this.samples.shift(); this.offset = this.samples.reduce((a, b) => (b.trip < a.trip ? b : a)).offset; this.ms = Math.round(this.ms ? this.ms * 0.6 + trip * 0.4 : trip); this.hear('line', { state: this.state }); }
   tick() {
-    const w = this.ws, t = performance.now(); if (!w) return; if (t - w.heard > DEAD) { this.ws = null; w.onclose = null; w.close(); this.fail(); return; } this.ping();
-    if (this.seat && !this.playing && !this.spare && t - w.since > OLD) this.open(this.backNote(), true); if (this.playing) this.flush();
+    const w = this.ws, t = performance.now(); if (!w) return; if (t - w.heard > (w.readyState === 0 ? OPENING : DEAD)) { this.ws = null; w.onclose = null; w.close(); this.fail(); return; } this.ping();
+    // on a very slow line opening takes long and may get stuck, so a second try sets out beside the first; whichever arrives is the line
+    if (this.spare && t - this.spare.heard > OPENING) { const q = this.spare; this.spare = null; q.close(); } if (this.seat && !this.spare && w.readyState === 0 && t - w.since > SLOW) this.open(this.backNote(), true);
+    if (this.seat && !this.playing && !this.spare && w.readyState === 1 && t - w.since > OLD) this.open(this.backNote(), true); if (this.playing) this.flush();
   }
 
   /* ---------- slices ---------- */
