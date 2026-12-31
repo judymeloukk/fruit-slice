@@ -131,13 +131,15 @@ button:focus-visible{outline:3px dashed #fff;outline-offset:3px}input:focus-visi
 #b-type.no{animation:nope .3s steps(4)}@keyframes nope{25%{translate:calc(-50% - 14px) 0}75%{translate:calc(-50% + 14px) 0}}
 #b-say{left:0;right:0;bottom:15vh;font-size:clamp(24px,4.4vh,38px);color:var(--yellow)}
 [data-view=door] #b-say{bottom:auto;top:27.5vh}[data-view=versus] #b-say{bottom:auto;top:19vh}[data-view=end] #b-say{bottom:auto;top:25vh}
-#b-leave{left:50%;translate:-50% 0;bottom:3.4vh}[data-view=door] #b-leave,[data-view=end] #b-leave,[data-view=match] #b-leave{display:none}[data-view=versus] #b-leave{left:28px;translate:none}
+#b-leave{left:50%;translate:-50% 0;bottom:3.4vh}[data-view=door] #b-leave,[data-view=match] #b-leave{display:none}
+/* after a match hands are still waving about, so leaving is a button and not a fruit */
+[data-view=end] #b-leave{left:calc(50% - 14px);translate:-100% 0;bottom:3vh;white-space:nowrap}[data-view=versus] #b-leave{left:28px;translate:none}
 .seat{color:var(--ink);background:#fff;width:clamp(210px,24vw,380px);padding:2.4vh 18px 3vh;top:29vh;justify-items:center;line-height:1.1;animation:fromleft .45s cubic-bezier(.2,1.2,.4,1)}
 [data-view=versus] .seat,[data-view=end] .seat,[data-view=wait] .seat{display:grid}
 [data-view=wait] .seat{background:none;clip-path:none!important;color:#fff;top:27vh;width:22vw;padding:0}[data-view=wait] .seat[class] b{color:#fff}[data-view=wait] .seat canvas{animation:hop .55s cubic-bezier(.3,0,.6,1) infinite alternate}[data-view=wait] .seat.empty canvas{animation:wag 1.2s steps(2) infinite}
 @media (max-aspect-ratio:13/10){[data-view=wait] .seat{display:none}}
 #b-vs{display:none;left:0;right:0;top:29vh;font-size:clamp(70px,19vh,180px);line-height:1;font-weight:400;color:var(--yellow);rotate:-6deg;animation:slam .45s .2s cubic-bezier(.2,1.5,.4,1) backwards}[data-view=versus] #b-vs{display:block}
-#b-more{display:none;left:50%;translate:-50% 0;bottom:3vh;white-space:nowrap}[data-view=end] #b-more{display:block}
+#b-more{display:none;left:calc(50% + 14px);bottom:3vh;white-space:nowrap}[data-view=end] #b-more{display:block}
 .seat.p1{left:3.4vw;rotate:-2deg}.seat.p2{right:3.4vw;rotate:2deg;animation-name:fromright}
 @keyframes fromleft{from{translate:-120% 0}}@keyframes fromright{from{translate:120% 0}}
 .seat canvas{height:clamp(110px,23vh,220px);margin-top:-1vh}
