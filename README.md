@@ -2,6 +2,8 @@
 
 A fruit slicing game you play with your own hands. Your camera fills the screen, every finger you raise gets a small sword, and the swords cut the fruit. Both hands work at the same time.
 
+**[Play it now in your browser](https://fruit-slice-seven.vercel.app)** (on a computer with a camera), or download it and play without internet.
+
 ![The start screen](pictures/start.png)
 
 ## Download and play
