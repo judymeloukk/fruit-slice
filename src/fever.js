@@ -14,7 +14,7 @@ export class Fever {
   /** From three quarters, the next fruit comes sooner. */
   get rush() { return this.heat >= 0.75 && !this.on; }
 
-  charge(n) { if (this.on || this.g.state !== 'play') return; const was = this.heat; this.heat = Math.min(1, this.heat + n / FULL); this.g.ui.heat(this.heat, false); for (const s of [0.5, 0.75]) if (was < s && this.heat >= s) this.g.sound.heat(s); }
+  charge(n) { if (this.on || this.g.duel || this.g.state !== 'play') return; const was = this.heat; this.heat = Math.min(1, this.heat + n / FULL); this.g.ui.heat(this.heat, false); for (const s of [0.5, 0.75]) if (was < s && this.heat >= s) this.g.sound.heat(s); }
   /** Every sliced fruit comes through here: it fills the meter, or earns the bonus while the frenzy is on. */
   slice(x, y) {
     if (!this.on) { this.charge(1); return; } this.won += this.g.add(BONUS, 0);

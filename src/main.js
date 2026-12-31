@@ -14,16 +14,22 @@ import { RARE } from './rare.js';
 import { fillReceipt } from './receipt.js';
 import { clamp } from './paint.js';
 import { Sound } from './audio.js';
+import { Intro } from './intro.js';
 import { Tracker } from './tracker.js';
+import { Link } from './battle-link.js';
+import { cleanCode } from './battle-rules.js';
 
 const $ = (id) => document.getElementById(id), body = document.body, sound = new Sound(), view = setupScene($('gl')), kit = new FruitKit();
+const intro = new Intro($('intro')); intro.start(); if (__DEBUG__) window.__intro = intro; // it needs no fonts and no fruit, so it is there at once
 let fx, game, tracker;
 const bar = { heat: new Meter($('m-heat'), 240, 34), streak: new Meter($('m-streak'), 190, 27), king: new Meter($('m-king'), 380, 34) }, lives = [...$('lives').children];
 // the camera first, then the fruit, then the effects
 const photos = new Photos(() => [[$('video'), true], [$('gl'), false], [$('fx'), false]]);
 
 const ui = {
-  screen(s) { body.dataset.screen = s; tint(); },
+  screen(s) { intro.stop(); body.dataset.screen = s; body.classList.toggle('duel', !!game?.duel); for (const e of document.querySelectorAll('.over')) e.remove(); tint(); },
+  /** Real buttons over the choices of a battle, so they can be clicked as well as sliced. */
+  buttons() { game.rings.forEach((R) => { if (R.button || R.gone) return; const b = (R.button = document.createElement('button')); b.className = 'over'; b.setAttribute('aria-label', R.label); b.onclick = () => { sound.unlock(); game.choose(game.rings.indexOf(R)); }; $('battle').append(b); }); placeButtons(); },
   score(n) { const e = $('score'); e.textContent = n; again(e, 'bump'); },
   /** The crown you wear (or the first one you can win) and how far it is to the next. */
   streak(k, level) { const show = `${level || 1}|${level > 0 ? 1 : Math.round(k * 10) / 10}`; bar.streak.set(k, C.yellow); if (ui.shown === show) return; const up = level > (ui.level || 0); ui.shown = show; ui.level = level; drawCrownIcon($('m-crown'), level || 1, level > 0 ? 1 : k); if (up) again($('meter'), 'up'); },
@@ -35,7 +41,7 @@ const ui = {
   power(k, P) { let e = $('p-' + k); if (!e) { e = document.createElement('div'); e.id = 'p-' + k; e.className = 'power'; const b = document.createElement('b'), m = document.createElement('canvas'); b.textContent = P.name; e.append(powerIcon(k), b, m); $('powers').append(e); bar[k] = new Meter(m, 170, 26); } e.hidden = false; if (k === 'freeze') body.classList.add('frozen'); ui.powerLeft(k, 1); },
   powerLeft(k, left) { const e = $('p-' + k); bar[k].set(left, TIMED[k].color); if (left <= 0) { e.hidden = true; if (k === 'freeze') body.classList.remove('frozen'); } },
   powersOff() { for (const e of $('powers').children) e.hidden = true; body.classList.remove('frozen'); },
-  start(mode, best) { $('score').textContent = 0; $('best').textContent = best ? 'best ' + best : ''; $('lives').hidden = mode !== 'classic'; $('clock').hidden = mode !== 'zen'; ui.clock(90); ui.lives(0); },
+  start(mode, best) { $('score').textContent = 0; $('best').textContent = best ? 'best ' + best : ''; $('lives').hidden = mode !== 'classic'; $('clock').hidden = mode === 'classic'; ui.clock(90); ui.lives(0); },
   clock(s) { $('clock').textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; $('clock').classList.toggle('low', s <= 10); },
   lives(lost) { lives.forEach((e, i) => { if (e.className !== (i < lost ? 'lost' : 'left')) { e.className = i < lost ? 'lost' : 'left'; life(e, i, i < lost); } }); },
   playing(v) { $('pause').style.visibility = v ? '' : 'hidden'; },
@@ -47,7 +53,7 @@ function again(e, name) { e.classList.remove(name); void e.offsetWidth; e.classL
 /** How strong the tint over the camera has to be for white writing to read: nothing much in a dark room, more in a bright one. */
 const eye = document.createElement('canvas').getContext('2d', { willReadFrequently: true }); eye.canvas.width = 32; eye.canvas.height = 18;
 function tint() { const v = $('video'); if (!v.videoWidth) return; eye.drawImage(v, 0, 0, 32, 18); const d = eye.getImageData(0, 0, 32, 18).data, l = []; for (let i = 0; i < d.length; i += 4) l.push(d[i] * 0.3 + d[i + 1] * 0.59 + d[i + 2] * 0.11); const b = l.sort((a, q) => a - q)[Math.floor(l.length * 0.8)]; body.style.setProperty('--tint', clamp((b - 140) / Math.max(1, b - 20), 0.14, 0.45).toFixed(2)); }
-function panel(open, inGame) { $('panel').hidden = !open; $('p-title').textContent = inGame ? 'Paused' : 'Settings'; $('p-resume').textContent = inGame ? 'Resume' : 'Done'; $('p-menu').hidden = !inGame; if (open) $('p-resume').focus(); }
+function panel(open, inGame) { $('panel').hidden = !open; const duel = inGame && game.duel; $('p-title').textContent = duel ? 'The match goes on!' : inGame ? 'Paused' : 'Settings'; $('p-resume').textContent = duel ? 'Keep slicing' : inGame ? 'Resume' : 'Done'; $('p-menu').hidden = !inGame; $('p-menu').textContent = duel ? 'Leave room' : 'Main menu'; if (open) $('p-resume').focus(); }
 const closePanel = () => { if (game?.paused) game.setPaused(false); else panel(false); };
 
 icons(); backdrops(); lump($('go'), 3); lump($('p-resume'), 5); rough($('outside'), { amp: 9, seed: 2 }); rough(document.querySelector('#panel .card'), { amp: 9, seed: 7 }); rough($('receipt'), { amp: 7, seed: 4, teeth: 13 });
@@ -55,10 +61,10 @@ icons(); backdrops(); lump($('go'), 3); lump($('p-resume'), 5); rough($('outside
 function resize() { view.resize(innerWidth, innerHeight); fx?.resize(); }
 addEventListener('resize', () => { const hw = view.hw; resize(); if (game && hw !== view.hw) { game.layout(); placeButtons(); } });
 /** The two choices on the results can be sliced or clicked: real buttons lie exactly over their stickers. */
-function placeButtons() { if (game.state !== 'results') return; ['again', 'tomenu'].forEach((id, i) => { const R = game.rings[i], p = view.toPx(R.x, R.y), d = R.d * view.unit(); Object.assign($(id).style, { left: p.x - d / 2 + 'px', top: p.y - d / 2 + 'px', width: d + 'px', height: d + 'px' }); }); }
+function placeButtons() { const list = game.state === 'results' ? ['again', 'tomenu'].map((id, i) => [$(id), game.rings[i]]) : game.state === 'battle' ? game.rings.filter((R) => R.button).map((R) => [R.button, R]) : []; list.forEach(([e, R]) => { const p = view.toPx(R.x, R.y), d = R.d * view.unit(); Object.assign(e.style, { left: p.x - d / 2 + 'px', top: p.y - d / 2 + 'px', width: d + 'px', height: d + 'px' }); }); }
 
 /* camera image -> world, matching object-fit: cover */
-function toWorld(t) { const v = $('video'), s = Math.max(view.w / v.videoWidth, view.h / v.videoHeight), W = (x, y) => view.toWorld((x - 0.5) * v.videoWidth * s + view.w / 2, (y - 0.5) * v.videoHeight * s + view.h / 2), p = W(t.x, t.y), k = W(t.kx ?? t.x, t.ky ?? t.y); return { x: p.x, y: p.y, kx: k.x, ky: k.y, finger: t.finger, hand: t.hand }; }
+function toWorld(t) { const v = $('video'), s = Math.max(view.w / v.videoWidth, view.h / v.videoHeight), p = view.toWorld((t.x - 0.5) * v.videoWidth * s + view.w / 2, (t.y - 0.5) * v.videoHeight * s + view.h / 2); return { x: p.x, y: p.y, finger: t.finger, hand: t.hand }; }
 
 /* two eyes and a mouth -> where a crown sits. Distances on a real face give the scale. */
 function crownSpot(q) {
@@ -66,37 +72,42 @@ function crownSpot(q) {
   const ux = (ex - m.x) / d, uy = (ey - m.y) / d; return { x: ex + ux * s * 10.4, y: ey + uy * s * 10.4, a: Math.atan2(ux, uy), s };
 }
 
-let last = 0, tossAt = 0;
+let last = 0;
 function frame(t) {
   requestAnimationFrame(frame); if (t - last < 12) return; // on 120/144 Hz screens leave room for hand tracking
   const real = Math.min(0.05, (t - last) / 1000 || 0); last = t; if (!game) return;
-  if (game.state === 'idle' && (tossAt -= real) < 0) { tossAt = 0.5; const x = pick([-1, 1]) * (0.6 + Math.random() * 0.28) * view.hw; game.launch(pick(FRUITS), 0, { x, to: x * (0.85 + Math.random() * 0.2) }); } // at the sides, clear of the writing
-  photos.live = ['play', 'over', 'bomb'].includes(game.state); game.update(real); $('stage').style.transform = game.zoom.k > 0.002 || game.shake > 0.004 ? game.stage() : ''; view.renderer.render(view.scene, view.camera); fx.draw(game.paused ? 0 : real, game.blades); if (photos.live && !game.paused) photos.tick(real); hint();
+  photos.live = !game.duel && ['play', 'over', 'bomb'].includes(game.state); game.update(real); $('stage').style.transform = game.zoom.k > 0.002 || game.shake > 0.004 ? game.stage() : ''; view.renderer.render(view.scene, view.camera); fx.draw(game.paused ? 0 : real, game.blades); if (photos.live && !game.paused) photos.tick(real); hint();
 }
 function hint() {
   const s = game.state, gone = performance.now() - (tracker?.seen ?? 0) > 1800; let m = '';
-  if (s === 'menu') m = gone ? 'Hold your hands up to the camera' : 'Slice a fruit to choose'; else if (s === 'play' && gone) m = 'I can’t see your hands';
+  if (s === 'menu') m = gone ? 'Hold a finger up to the camera' : 'Slice a fruit to choose'; else if (s === 'battle') m = gone && game.rings.length ? 'Hold a finger up to the camera' : ''; else if (s === 'play' && gone) m = 'I can’t see your finger';
   const e = $('hint'); if (m && e.textContent !== m) e.textContent = m; e.classList.toggle('show', !!m && !game.paused);
 }
 
 const ready = (async () => {
   resize(); await document.fonts.load('40px "Slice Hand"', 'fruit 0123×+!'); logo($('i-logo'));
-  requestAnimationFrame(frame); await kit.load(); fx = new FX(view, $('fx')); game = new Game(view, kit, fx, sound, ui, photos); ui.streak(0, 0); resize(); prepare().catch((e) => console.warn(e)); if (__DEBUG__) window.__fs = { game, fx, kit, view, sound, get tracker() { return tracker; } };
+  requestAnimationFrame(frame); await kit.load(); fx = new FX(view, $('fx')); game = new Game(view, kit, fx, sound, ui, photos); ui.streak(0, 0); resize(); prepare().catch((e) => console.warn(e)); if (__DEBUG__) window.__enter = enter, window.__fs = { game, fx, kit, view, sound, get tracker() { return tracker; } };
 })();
 
 /** Before the first round: draw every sticker, and show every fruit (whole, cut, and in its rare skins) far too small to see. That makes the graphics card do its slow first-time work now instead of in the middle of a slice. */
 async function prepare() {
   const wait = (ms) => new Promise((ok) => setTimeout(ok, ms)), up = new THREE.Vector3(0, 1, 0), flat = new THREE.Quaternion();
   const show = async (kind, rare) => { const whole = kit.mesh(kind, rare), cut = kind === 'bomb' ? [] : kit.split(kind, up, flat, 0, rare).filter(Boolean).map((h) => h.group), all = [whole, ...cut]; for (const g of all) { g.scale.setScalar(1e-4); g.traverse((m) => { m.frustumCulled = false; }); view.scene.add(g); } await wait(45); view.scene.remove(...all); cut.forEach(freeGroup); };
-  for (const make of [() => gash(), () => crown(2), ...[0, 1, 2, 3].map((m) => () => kingFace(m)), ...Object.keys(RARE).flatMap((k) => [() => glow(k), () => priceTag(k, RARE[k].tag)]), ...Object.keys(POWERS).flatMap((k) => [() => halo(k), () => powerSticker(k)]), () => badge('play again', 'slice or click'), () => badge('menu', 'slice or click')]) { view.renderer.initTexture(texture(make())); await wait(8); }
+  for (const make of [() => gash(), () => crown(2), ...[0, 1, 2, 3].map((m) => () => kingFace(m)), ...Object.keys(RARE).flatMap((k) => [() => glow(k), () => priceTag(k, RARE[k].tag)]), ...Object.keys(POWERS).flatMap((k) => [() => halo(k), () => powerSticker(k)]), () => badge('play again', 'slice or click'), () => badge('menu', 'slice or click'), () => badge('battle')]) { view.renderer.initTexture(texture(make())); await wait(8); }
   beams(); beams(true); confetti(); for (let l = 1; l <= RECORD; l++) { crown(l); await wait(8); }
   for (const kind in kit.kinds) await show(kind); 
 }
 
 // start loading straight away so the game is ready by the time the camera is allowed
 tracker = new Tracker($('video'), (tips, t) => game.hands(tips.map(toWorld), t));
-const loadModel = () => tracker.loadModel(workerCode, __DEBUG__ && location.hash ? JSON.parse(decodeURIComponent(location.hash.slice(1))) : {});
-let model = null; addEventListener('load', () => { model = loadModel(); model.catch(() => {}); });
+const loadModel = () => tracker.loadModel(workerCode, __DEBUG__ && /^#(%7B|{)/.test(location.hash) ? JSON.parse(decodeURIComponent(location.hash.slice(1))) : {});
+let model = null; addEventListener('load', () => { model ||= loadModel(); model.catch(() => {}); });
+
+/** Straight into a room: from a friend's link, or back into the one we were in when the page was reloaded. */
+function enter() { const last = Link.last(), code = invited(); if (last && (!code || last.code === code)) game.battle.resume(last); else if (code) game.battle.join(code); history.replaceState?.(null, '', location.pathname + location.search); }
+const invited = () => { const c = location.hash.slice(1); return /^[a-z0-9]{5}$/i.test(c) && cleanCode(c).length === 5 ? cleanCode(c) : null; };
+
+if (invited()) $('tagline').textContent = `Your friend is waiting in room ${invited()}`;
 
 const problems = {
   NotAllowedError: 'The camera is blocked for this page. Click the camera or lock icon next to the address, choose Allow, then try again.',
@@ -110,7 +121,7 @@ $('go').onclick = async () => {
   sound.unlock(); $('go').disabled = true; const say = (m) => ($('status').textContent = m);
   try {
     if (!tracker.stream) { say('Allow the camera in the browser’s message.'); await tracker.openCamera(); } $('video').classList.add('live'); setTimeout(tint, 1500);
-say('Getting ready to follow your hands…'); await (model ||= loadModel()); await ready; tracker.start(); game.menu(); setTimeout(() => photos.snap(), 500); // the first picture is slow to take, so take it here and throw it away
+say('Getting ready to follow your hands…'); await (model ||= loadModel()); await ready; tracker.start(); game.menu(); enter(); setTimeout(() => photos.snap(), 500); // the first picture is slow to take, so take it here and throw it away
     if (!tracker.headAsked) { tracker.headAsked = true; tracker.loadHead(workerCode, () => game.needsHead, (q) => game.face(crownSpot(q))).catch((e) => console.warn('no crown on the head: ' + e.message)); }
   } catch (e) {
     console.error(e); if (tracker.stream && !tracker.delegate) model = null; say(problems[e.name] || (tracker?.stream ? 'Hand tracking didn’t start on this computer. Try opening the game in Chrome or Edge.' : 'The camera didn’t start. Try again, or open the game in another browser.')); $('go').disabled = false; $('go').textContent = 'Try again';
@@ -128,7 +139,7 @@ $('tomenu').onclick = () => { sound.unlock(); game.choose(1); };
 $('gear').onclick = () => { sound.unlock(); panel(true, false); };
 $('pause').onclick = () => game.setPaused(true);
 $('p-resume').onclick = closePanel;
-$('p-menu').onclick = () => { game.setPaused(false); game.menu(); };
+$('p-menu').onclick = () => { if (game.duel) { game.battle.leave(); return; } game.setPaused(false); game.menu(); };
 $('sound').checked = sound.on; check(sound.on); $('sound').onchange = (e) => { sound.unlock(); check(e.target.checked); sound.setOn(e.target.checked); if (e.target.checked) sound.go(); };
-addEventListener('keydown', (e) => { if (e.key !== 'Escape' && e.key !== 'p') return; if (!$('panel').hidden) closePanel(); else game?.setPaused(true); });
-document.addEventListener('visibilitychange', () => { if (document.hidden) game?.setPaused(true); });
+addEventListener('keydown', (e) => { if (e.target.id === 'b-input') return; if (e.key !== 'Escape' && e.key !== 'p') return; if (!$('panel').hidden) closePanel(); else game?.setPaused(true); });
+document.addEventListener('visibilitychange', () => { if (document.hidden && !game?.duel) game?.setPaused(true); });

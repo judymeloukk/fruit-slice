@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <title>Fruit Slice</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<!-- Nothing on this page may talk to the internet: camera frames never leave the computer. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' blob:; worker-src blob:; connect-src blob: data:; img-src blob: data:; media-src blob: mediastream:; style-src 'unsafe-inline'; font-src data:">
+<!-- The only thing this page may talk to is the Fruit Battle server, and only about scores: camera frames never leave the computer. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' blob:; worker-src blob:; connect-src blob: data: wss://fruit-slice-seven.vercel.app; img-src blob: data:; media-src blob: mediastream:; style-src 'unsafe-inline'; font-src data:">
 <style>/*CSS*/</style>
 </head>
 <body data-screen="start">
@@ -19,6 +19,7 @@
 <div id="party"><i></i><i></i><i></i><i></i></div>
 
 <div id="hud">
+  <div id="me"></div>
   <div id="scorebox"><b id="score">0</b><em>2×</em><span id="best"></span></div>
   <div id="heat" aria-hidden="true"><canvas id="m-heat"></canvas><b>frenzy</b></div>
   <div id="meter" aria-hidden="true"><canvas id="m-crown"></canvas><canvas id="m-streak"></canvas></div>
@@ -26,19 +27,22 @@
   <div id="lives"><canvas></canvas><canvas></canvas><canvas></canvas></div>
   <b id="clock">1:30</b>
   <div id="powers"></div>
+  <div id="rival"><canvas id="r-hat" hidden></canvas><em>player 2</em><b>0</b></div>
+  <canvas id="m-lead" aria-hidden="true"></canvas>
   <button id="pause" class="round" aria-label="Pause"><canvas id="i-pause"></canvas></button>
 </div>
 <button id="gear" class="round" aria-label="Settings"><canvas id="i-gear"></canvas></button>
 
+<canvas id="intro" aria-hidden="true"></canvas>
 <h1 id="logo" aria-label="Fruit Slice"><canvas id="i-logo" aria-hidden="true"></canvas></h1>
 <p id="hint" role="status"></p>
 
 <section id="start">
-  <p>Every finger is a sword</p>
+  <p id="tagline">Your finger is the blade</p>
   <button id="go" class="big">Turn on camera</button>
   <div id="outside" class="card" hidden><h2>Open this in your browser</h2><p>The camera is blocked here because the game is open inside another app.</p><p>Go to the folder with the Fruit Slice file and double-click it.</p></div>
   <p id="status" role="status"></p>
-  <small>Your camera stays on this computer. Nothing is sent anywhere.</small>
+  <small>Your camera stays on this computer. A battle sends only your slices and your score.</small>
 </section>
 
 <section id="results">
@@ -47,6 +51,20 @@
   <button id="again" aria-label="Play again"></button>
   <button id="tomenu" aria-label="Main menu"></button>
 </section>
+
+<section id="battle">
+  <h2 id="b-title"></h2>
+  <b id="b-vs" aria-hidden="true">vs</b>
+  <p id="b-how">Two laptops, two cameras, the same fruit. 90 seconds, most points wins.</p>
+  <div id="b-room" class="card"><h3>Room code</h3><p id="b-code"></p><button id="b-share" class="big">Share room code</button><p id="b-wait" role="status"></p></div>
+  <form id="b-type" class="card" autocomplete="off"><h3>Join a room</h3><label for="b-input">Type the code your friend sent you</label><input id="b-input" maxlength="9" spellcheck="false" autocapitalize="characters" autocomplete="off"><button id="b-join" class="big">Join room</button></form>
+  <div class="seat p1"><canvas></canvas><b>player 1</b><em>you</em><strong></strong><span></span><small></small></div>
+  <div class="seat p2"><canvas></canvas><b>player 2</b><em>you</em><strong></strong><span></span><small></small></div>
+  <p id="b-say" role="status"></p>
+  <button id="b-leave" class="link">Leave room</button>
+  <button id="b-more" class="link">Share room code</button>
+</section>
+<p id="wire" role="status" hidden><i></i><span></span></p>
 
 <div id="panel" hidden>
   <div class="card" role="dialog" aria-labelledby="p-title">

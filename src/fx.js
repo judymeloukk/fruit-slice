@@ -1,10 +1,9 @@
 // Juice, the pen stroke that follows the finger, flashes, bomb beams, words and the crown on the player's head.
 import * as THREE from 'three';
 import { TAU, clamp, mix, pick, rand, smooth } from './paint.js';
-import { INK, WHITE, star, stroke, trace } from './doodle.js';
+import { INK, WHITE, lasso, star, stroke, trace } from './doodle.js';
 import { C, RAINBOW, beams, dashes, splat, still, tag, word } from './theme.js';
 import { crownSize, crown, putCrown } from './crowns.js';
-import { sword } from './sword.js';
 import { boil, flat, texture } from './flat.js';
 
 /* ---------- drops, puffs, sparks (one draw call), all flat ---------- */
@@ -124,7 +123,7 @@ export class FX {
     this.falling = this.falling.filter((f) => this.runaway(f, real));
     this.bits = this.bits.filter((q) => { q.t += real; const k = q.t / q.life; if (k >= 1 || q.y < -7) return false; q.vy -= 15 * real; q.x += q.vx * real; q.y += q.vy * real; q.a += q.w * real; const c = P(q.x, q.y), z = q.s * u * (1 - smooth(0.75, 1, k)) * clamp(q.t / 0.08), h = (z * q.c.height * (q.c.frames || 1)) / q.c.width; x.save(); x.translate(c.x, c.y); x.rotate(q.a); still(x, q.c, boil.value, -z / 2, -h / 2, z, h); x.restore(); return true; });
     if (this.wear) this.crown(...this.wear);
-    for (const b of blades) this.trail(b); for (const b of blades) this.sword(b, real);
+    for (const b of blades) this.trail(b);
     if (this.burst) { const b = this.burst; b.t += real; const k = b.t / 0.32; if (k >= 1) this.burst = null; else { const c = P(b.x, b.y); x.save(); x.translate(c.x, c.y); x.rotate(-b.a); x.fillStyle = WHITE; for (const q of [0.45, -0.45, Math.PI - 0.45, Math.PI + 0.45]) { x.save(); x.rotate(q); const L = u * mix(1.6, 3.4, k), w = u * 0.13 * (1 - k); x.beginPath(); x.moveTo(u * 0.4, 0); x.quadraticCurveTo(L * 0.5, -w, L, 0); x.quadraticCurveTo(L * 0.5, w, u * 0.4, 0); x.fill(); x.restore(); } x.restore(); } }
     this.stars = this.stars.filter((s) => { s.t += real; if (s.t < 0) return true; const k = s.t / 0.75; if (k >= 1) return false; const e = 1 - (1 - k) ** 3, c = P(s.x + s.vx * e * 0.42, s.y + s.vy * e * 0.42), R = s.s * u * (1 - k ** 3); x.save(); x.translate(c.x, c.y); x.rotate(s.r + s.w * s.t); x.fillStyle = C.yellow; x.beginPath(); for (const [a, b] of star(0, 0, R, 5, 0.46, s.k)) x.lineTo(a, b); x.fill(); x.restore(); return true; });
     // red X where a fruit was dropped
@@ -139,22 +138,18 @@ export class FX {
     if (this.flashA > 0.004) { x.fillStyle = `rgba(${this.flashC},${this.flashA})`; x.fillRect(-60, -60, v.w + 120, v.h + 120); this.flashA *= Math.exp(-real * 5.5); }
   }
 
-  /** The sword on a fingertip. It pops up when the finger does, and goes when the finger goes. */
-  sword(b, real) {
-    if (!b.tip || !b.sword || b.mouse) return; const gone = performance.now() - b.tip.at > 260; b.grown = clamp((b.grown || 0) + (gone ? -real / 0.08 : real / 0.12)); if (!b.grown) return;
-    const v = this.view, u = v.unit(), p = v.toPx(b.tip.x, b.tip.y); sword(this.x, b.finger, p.x, p.y, b.sword.x * u, -b.sword.y * u, boil.value + b.finger, b.grown);
-  }
-  /** The pen stroke that follows the sword's point. */
+  /** The pen stroke that follows the finger, and a small loop round the fingertip. */
   trail(b) {
     const { x, view: v } = this, u = v.unit(), now = performance.now(), pts = b.pts.filter((p) => now - p.at < 210);
     if (pts.length > 1) {
       const q = []; for (let i = 0; i < pts.length - 1; i++) { const p0 = pts[Math.max(0, i - 1)], p1 = pts[i], p2 = pts[i + 1], p3 = pts[Math.min(pts.length - 1, i + 2)]; for (let k = 0; k < 6; k++) { const t = k / 6, t2 = t * t, t3 = t2 * t, f = (a, b2, c, d) => 0.5 * (2 * b2 + (c - a) * t + (2 * a - 5 * b2 + 4 * c - d) * t2 + (3 * b2 - a - 3 * c + d) * t3); q.push({ x: f(p0.x, p1.x, p2.x, p3.x), y: f(p0.y, p1.y, p2.y, p3.y), k: mix(p1.at, p2.at, t), c: mix(p1.c, p2.c, t) }); } }
       const L = pts[pts.length - 1]; q.push({ x: L.x, y: L.y, k: L.at, c: L.c }); const n = q.length;
-      const side = []; for (let i = 0; i < n; i++) { const a = q[Math.max(0, i - 1)], c = q[Math.min(n - 1, i + 1)], dx = c.x - a.x, dy = c.y - a.y, l = Math.hypot(dx, dy) || 1, age = clamp((now - q[i].k) / 210), head = i / (n - 1), w = (this.rainbow ? (b.sword ? 0.2 : 0.3) : b.sword ? 0.1 : 0.125) * (1 - age) ** 0.7 * smooth(0, 0.5, head) * (b.sword ? smooth(1.03, 0.9, head) : 1) * (1 + 0.14 * Math.sin(q[i].x * 2.1 + q[i].y * 1.7)) * q[i].c; side.push([(-dy / l) * w, (dx / l) * w]); }
+      const side = []; for (let i = 0; i < n; i++) { const a = q[Math.max(0, i - 1)], c = q[Math.min(n - 1, i + 1)], dx = c.x - a.x, dy = c.y - a.y, l = Math.hypot(dx, dy) || 1, age = clamp((now - q[i].k) / 210), head = i / (n - 1), w = (this.rainbow ? 0.3 : 0.125) * (1 - age) ** 0.7 * smooth(0, 0.5, head) * (1 + 0.14 * Math.sin(q[i].x * 2.1 + q[i].y * 1.7)) * q[i].c; side.push([(-dy / l) * w, (dx / l) * w]); }
       /** One band of the stroke, from side a to side b (-1..1). */
       const band = (a, b, c) => { x.fillStyle = c; x.beginPath(); for (let i = 0; i < n; i++) { const p = v.toPx(q[i].x + side[i][0] * a, q[i].y + side[i][1] * a); i ? x.lineTo(p.x, p.y) : x.moveTo(p.x, p.y); } for (let i = n - 1; i >= 0; i--) { const p = v.toPx(q[i].x + side[i][0] * b, q[i].y + side[i][1] * b); x.lineTo(p.x, p.y); } x.closePath(); x.fill(); };
-      if (this.rainbow) RAINBOW.forEach((c, i) => band(-1 + i / 3, -1 + (i + 1) / 3 + 0.03, c)); else { band(-1, 1, WHITE); if (b.sword) return; const e = v.toPx(q[n - 1].x, q[n - 1].y); x.beginPath(); x.arc(e.x, e.y, u * 0.125 * q[n - 1].c, 0, TAU); x.fill(); }
+      if (this.rainbow) RAINBOW.forEach((c, i) => band(-1 + i / 3, -1 + (i + 1) / 3 + 0.03, c)); else { band(-1, 1, WHITE); const e = v.toPx(q[n - 1].x, q[n - 1].y); x.beginPath(); x.arc(e.x, e.y, u * 0.125 * q[n - 1].c, 0, TAU); x.fill(); }
     }
+    if (b.tip && now - b.tip.at < 260 && !b.mouse) { const p = v.toPx(b.tip.x, b.tip.y); lasso(x, p.x, p.y, u * 0.24, WHITE, u * 0.065, 3 + boil.value * 4, u * 0.012); }
   }
 }
 export function cross(x, cx, cy, s, c, w, seed = 1) { x.save(); x.translate(cx, cy); const k = s / 16; x.scale(k, k); stroke(x, [[-15, -16], [0, 1], [16, 15]], c, w / k, seed); stroke(x, [[15, -15], [-1, 0], [-16, 17]], c, w / k, seed + 5); x.restore(); }

@@ -10,34 +10,28 @@ import { glow, priceTag } from './stickers.js';
 import { Fever } from './fever.js';
 import { boil } from './flat.js';
 import { King } from './king.js';
+import { Battle } from './battle.js';
 
 const G = 9.6, FLOOR = -5, Z = new THREE.Vector3(0, 0, 1);
 const START = 8, KEEP = 4.2; // finger speed (screen heights x10 per second) that turns the blade on / keeps it on
-const LONG = 1.5, SWORD = [0.8, 1.7]; // a sword next to the last two joints of its finger, and its shortest and longest (world units)
 const noPowers = () => ({ freeze: 0, frenzy: 0, double: 0, rainbow: 0 }); // frenzy = the Fruit Rain power-up; the Fruit Frenzy meter lives in fever.js
-/** The place on a sword that draws the stroke, near its point. */
-const point = (b, tip, s, k = 0.74) => (s ? { x: tip.x + s.x * k, y: tip.y + s.y * k } : { x: tip.x, y: tip.y });
 const best = (m) => +(localStorage.getItem('fs.best.' + m) || 0);
 
 export class Game {
   constructor(view, kit, fx, sound, ui, photos) {
     Object.assign(this, { view, kit, fx, sound, ui, photos }); this.powers = noPowers(); this.head = null; this.worn = 0; this.wornT = 0; this.streak = 0; this.grand = false; this.blades = []; this.passes = 0; this.chains = []; this.fruits = []; this.halves = []; this.rings = []; this.timers = [];
-    this.state = 'idle'; this.mode = null; this.score = 0; this.time = 0; this.speed = 1; this.zoom = { k: 0, x: 0, y: 0 }; this.shake = 0; this.depth = 0; this.paused = false; this.slowmo = 0; this.rares = new RareDeck(); this.fever = new Fever(this); this.king = new King(this); fx.face = () => (this.seesHead ? this.head.x : 0); fx.busy = () => Object.values(this.powers).some((s) => s > 0);
+    this.state = 'idle'; this.mode = null; this.score = 0; this.time = 0; this.speed = 1; this.zoom = { k: 0, x: 0, y: 0 }; this.shake = 0; this.depth = 0; this.paused = false; this.slowmo = 0; this.rares = new RareDeck(); this.fever = new Fever(this); this.king = new King(this); this.battle = new Battle(this); fx.face = () => (this.seesHead ? this.head.x : 0); fx.busy = () => Object.values(this.powers).some((s) => s > 0);
   }
 
   /* ---------- input ---------- */
-  /** tips: every raised finger of both hands. (x, y) = the fingertip in the world, (kx, ky) = the joint below it. */
+  /** tips: where the cutting finger of each hand is in the world, which finger it is and whose. */
   hands(tips, t) {
-    for (const p of tips) { const id = `${p.hand}:${p.finger}`; let b = this.blades.find((q) => q.id === id); if (!b) this.blades.push((b = this.blade(id, p.hand, p.finger))); this.hold(b, p, t); this.move(b, p.x, p.y, t); }
+    for (const p of tips) { const id = `${p.hand}:${p.finger}`; let b = this.blades.find((q) => q.id === id); if (!b) this.blades.push((b = this.blade(id, p.hand, p.finger))); this.move(b, p.x, p.y, t); }
     this.blades = this.blades.filter((b) => b.mouse || t - b.t < 320);
   }
-  /** The fingers of one hand share their swipes: five swords going through a fruit together are one swipe, not five. */
-  blade(id, hand, finger) { const palm = this.blades.find((b) => b.hand === hand)?.palm || { pass: 0, by: null, at: 0 }; return { id, hand, finger, palm, pts: [], tip: null, t: 0, v: 0, on: false, get pass() { return palm.pass; } }; }
-  swipe(b) { const now = performance.now(), { palm } = b; if (palm.by && palm.by !== b.id && now - palm.at < 130) return; palm.pass = ++this.passes; palm.by = b.id; palm.at = now; }
-  /** The sword goes on where the finger ends: b.sword leads from the fingertip to its point. Bigger hands (closer to the camera) hold bigger swords. */
-  hold(b, p, t) {
-    const x = p.x - p.kx, y = p.y - p.ky, d = Math.hypot(x, y); if (!(d > 0.02)) return; const L = clamp(d * LONG, ...SWORD) / d, k = b.sword && t - b.t < 300 ? 1 - Math.exp(-(t - b.t) / 60) : 1; b.held = b.sword; b.sword = b.held ? { x: mix(b.held.x, x * L, k), y: mix(b.held.y, y * L, k) } : { x: x * L, y: y * L }; if (k === 1) b.held = b.sword;
-  }
+  /** Each hand cuts with one finger. When it changes to another finger that is a new blade of the same hand, and not a slash. */
+  blade(id, hand, finger) { const palm = this.blades.find((b) => b.hand === hand)?.palm || { pass: 0 }; return { id, hand, finger, palm, pts: [], tip: null, t: 0, v: 0, on: false, get pass() { return palm.pass; } }; }
+  swipe(b) { b.palm.pass = ++this.passes; }
   mouse(x, y, down) {
     let b = this.blades.find((q) => q.mouse); if (!b) { b = this.blade('mouse', 'mouse', 8); b.mouse = true; this.blades.push(b); }
     if (!down) { b.tip = null; b.on = false; return; } this.move(b, x, y, performance.now());
@@ -48,18 +42,17 @@ export class Game {
     // steady when still, no lag when fast
     if (!b.mouse) { const raw = Math.hypot(x - prev.x, y - prev.y) / dt, a = 1 - Math.exp(-TAU * (2.2 + raw * 2.4) * dt); x = mix(prev.x, x, a); y = mix(prev.y, y, a); }
     const dx = x - prev.x, dy = y - prev.y, d = Math.hypot(dx, dy); b.v = d / dt; const was = b.on; b.on = b.mouse ? b.v > 3 : b.v > (was ? KEEP : START);
-    b.tip = { x, y, at: now }; if (b.on && !was) { b.pts = [{ ...point(b, prev, b.held), at: now - 16, c: 0.6 }]; if (!this.blades.some((q) => q !== b && q.palm === b.palm && q.on)) this.swipe(b); }
+    b.tip = { x, y, at: now }; if (b.on && !was) { b.pts = [{ x: prev.x, y: prev.y, at: now - 16, c: 0.6 }]; this.swipe(b); }
     if (b.on && was && d > 0.05 && dx * b.dx + dy * b.dy < -0.2 * d) this.swipe(b); // turning back starts a new swipe
     if (d > 0.05) { b.dx = dx / d; b.dy = dy / d; }
-    if (b.on) { b.pts.push({ ...point(b, b.tip, b.sword), at: now, c: 1 }); if (b.pts.length > 24) b.pts.shift(); if (b.v > 14) this.sound.swoosh(b.v); if (d > 1e-3) this.cutAlong(prev, b.tip, dx / d, dy / d, b); }
+    if (b.on) { b.pts.push({ x, y, at: now, c: 1 }); if (b.pts.length > 24) b.pts.shift(); if (b.v > 14) this.sound.swoosh(b.v); if (d > 1e-3) this.cutAlong(prev, b.tip, dx / d, dy / d, b); }
   }
-  /** The whole sword cuts: it is checked at its root, its middle and its point. A bomb only minds the middle, so brushing past one is forgiven. */
   cutAlong(p, q, dx, dy, blade) {
-    if (this.paused || this.frozen) return; const lanes = blade.sword ? [0.5, 0, 1].map((k) => [point(blade, p, blade.held, k), point(blade, q, blade.sword, k)]) : [[p, q]];
+    if (this.paused || this.frozen) return;
     for (const f of [...this.fruits]) {
       if (f.dead || f.wait > 0 || f.armed > this.now) continue; const def = this.kit.kinds[f.kind].def, r = f.reach || (def.hitR ? def.hitR * def.r : def.r * 0.88) * f.scale + 0.05;
       const spots = def.hits ? def.hits.map((h) => new THREE.Vector3(...h).multiplyScalar(def.r * f.scale).applyQuaternion(f.q).add(f.p)) : [f.p]; let off = null;
-      find: for (const [a, b] of f.kind === 'bomb' ? lanes.slice(0, 1) : lanes) for (const s of spots) { const t = clamp(((s.x - a.x) * (b.x - a.x) + (s.y - a.y) * (b.y - a.y)) / ((b.x - a.x) ** 2 + (b.y - a.y) ** 2 || 1)); if (Math.hypot(a.x + (b.x - a.x) * t - s.x, a.y + (b.y - a.y) * t - s.y) < r) { off = (a.x - f.p.x) * -dy + (a.y - f.p.y) * dx; break find; } }
+      for (const s of spots) { const t = clamp(((s.x - p.x) * (q.x - p.x) + (s.y - p.y) * (q.y - p.y)) / ((q.x - p.x) ** 2 + (q.y - p.y) ** 2 || 1)); if (Math.hypot(p.x + (q.x - p.x) * t - s.x, p.y + (q.y - p.y) * t - s.y) < r) { off = (p.x - f.p.x) * -dy + (p.y - f.p.y) * dx; break; } }
       if (off === null) continue;
       if (f.boss) { this.king.hit(dx, dy, off, blade); continue; }
       if (f.kind === 'bomb') { this.bombHit(f); return; } if (f.kind === 'pomegranate') { this.pomHit(f, dx, dy, blade); continue; }
@@ -74,7 +67,7 @@ export class Game {
     if (!o || now - o.at > 700 || Math.hypot(h.x - o.x, h.y - o.y) > 4) this.head = { ...h, at: now }; else { const k = 0.55; this.head = { x: mix(o.x, h.x, k), y: mix(o.y, h.y, k), a: mix(o.a, h.a, k * 0.7), s: mix(o.s, h.s, k * 0.5), at: now }; }
   }
   /** Is a crown on, or close enough that we should already know where the head is? */
-  get needsHead() { return this.state === 'play' && (this.level > 0 || this.streak >= TIERS[0].at - 5 || (this.old > 0 && this.score > this.old * 0.75)); }
+  get needsHead() { if (this.state === 'battle') return this.battle.won; return this.state === 'play' && (this.level > 0 || this.streak >= TIERS[0].at - 5 || (this.old > 0 && this.score > this.old * 0.75)); }
   get level() { return this.grand ? RECORD : tierOf(this.streak); }
   hit() { this.streak++; this.longest = Math.max(this.longest, this.streak); this.crowned(); }
   crowned() {
@@ -87,6 +80,8 @@ export class Game {
   uncrown() { if (this.worn && this.seesHead) this.fx.dropCrown(this.head, this.worn); if (this.worn) this.sound.uncrown(); this.worn = 0; }
   get seesHead() { return !!this.head && performance.now() - this.head.at < 900; }
 
+  /** Is this a round against somebody else? */
+  get duel() { return this.mode === 'battle'; }
   get mult() { return (this.powers.double > 0 ? 2 : 1) * (this.powers.rainbow > 0 ? 3 : 1); }
   /** Every point goes through here. Returns what it was really worth. `pace` is what it counts toward the next pomegranate, so big bonuses don't bring it early. */
   add(n, pace = n) { const p = n * this.mult; this.score += p; this.pace += pace * (this.powers.double > 0 ? 2 : 1); this.ui.score(this.score); if (!this.grand && this.old > 0 && this.score > this.old) { this.grand = true; this.crowned(); } return p; }
@@ -95,13 +90,14 @@ export class Game {
   power(kind) {
     const P = TIMED[kind], rainbow = kind === 'rainbow'; this.powers[kind] = P.secs; if (!rainbow) { this.powerIn = P.secs + rand(9, 15); this.sound.power(kind); } this.shake = 0.3; this.fx.flash({ freeze: '138,223,255', frenzy: '255,90,73', double: '185,138,245', rainbow: '255,255,255' }[kind], 0.4);
     this.fx.banner(P.name + '!', 1.1, 'white', 1.1); if (!rainbow) this.photos.want(25, P.photo, 0.3); this.ui.power(kind, P); this.ui.mult(this.mult);
-    if (kind === 'frenzy') { this.rainIn = 0.25; for (const b of this.fruits.filter((f) => f.kind === 'bomb')) this.puff(b); }
+    if (kind === 'frenzy' && !this.duel) { this.rainIn = 0.25; for (const b of this.fruits.filter((f) => f.kind === 'bomb')) this.puff(b); }
   }
   /** A bomb goes up in harmless smoke. */
   puff(b) { for (let i = 0; i < 12; i++) this.fx.dots.add({ kind: SMOKE, x: b.p.x, y: b.p.y, vx: rand(-2, 2), vy: rand(-2, 2), size: rand(0.5, 1), grow: 1, color: pick(['#ffffff', '#d9d3dc']), life: rand(0.35, 0.65), g: -0.05 }); this.remove(b); }
   powersTick(real) {
     const P = this.powers, wild = this.fever.on; // during a frenzy, freeze and rain wait so none of their time is lost
     for (const k in P) if (P[k] > 0 && !(wild && (k === 'freeze' || k === 'frenzy'))) { P[k] = Math.max(0, P[k] - real); this.ui.powerLeft(k, P[k] / TIMED[k].secs); if (!P[k]) this.ui.mult(this.mult); }
+    if (this.duel) return; // in a battle the match plan throws everything
     if (P.frenzy > 0 && !wild && (this.rainIn -= real) <= 0) { this.rainIn = 0.17; const s = pick([-1, 1]), hw = this.view.hw; this.spawn(pick(FRUITS), { x: s * (hw + 1.2), y: rand(-3.6, -1), vx: -s * rand(0.35, 0.85) * hw, vy: rand(6.4, 9.4), live: true, free: true }); this.sound.toss(); }
     if (wild || this.king.here || this.king.due) return;
     if ((this.powerIn -= real) <= 0 && !Object.keys(POWERS).some((k) => P[k] > 0)) { this.powerIn = rand(12, 17); const k = pick(Object.keys(POWERS).filter((q) => q !== this.lastPower)); this.lastPower = k; this.launch(k); }
@@ -119,8 +115,8 @@ export class Game {
   /** An ordinary fruit for a wave. Now and then it is a rare one; those cost nothing when missed and fly at the normal speed. */
   fruit(wait, kind = pick(FRUITS), o = {}) { const rare = this.rares.draw(); this.launch(kind, rare ? Math.max(0.02, wait) : wait, { rare, rate: rare ? 1 : this.fever.speed, ...o }); return rare; }
   /** `rate` flies the same path, only faster. */
-  launch(kind, wait = 0, { x: at, to: aim, rate = 1, ...o } = {}) {
-    const hw = this.view.hw, r = this.kit.kinds[kind].def.r, x = at ?? rand(-0.72, 0.72) * hw, y = FLOOR - r - 0.3, peak = FLOOR + 10 * rand(0.6, 0.9), vy = Math.sqrt(2 * G * (peak - y)), T = (2 * vy) / G, to = aim ?? clamp(-x * rand(0, 0.7) + rand(-0.3, 0.3) * hw, -0.8 * hw, 0.8 * hw);
+  launch(kind, wait = 0, { x: at, to: aim, rate = 1, peak: high = rand(0.6, 0.9), ...o } = {}) {
+    const hw = this.view.hw, r = this.kit.kinds[kind].def.r, x = at ?? rand(-0.72, 0.72) * hw, y = FLOOR - r - 0.3, peak = FLOOR + 10 * high, vy = Math.sqrt(2 * G * (peak - y)), T = (2 * vy) / G, to = aim ?? clamp(-x * rand(0, 0.7) + rand(-0.3, 0.3) * hw, -0.8 * hw, 0.8 * hw);
     return this.spawn(kind, { x, y, vx: ((to - x) / T) * 0.8 * rate, vy: vy * rate, gravity: rate * rate, wait, live: true, ...o });
   }
   slice(f, dx, dy, off, blade) {
@@ -130,7 +126,7 @@ export class Game {
       this.halves.push({ g: h.group, p: f.p.clone().add(h.center.multiplyScalar(f.scale).applyQuaternion(f.q)).setZ(f.p.z + s), v: f.v.clone().multiplyScalar(0.55).add(n.clone().multiplyScalar(s * rand(1.9, 2.7))).add(new THREE.Vector3(dx * 0.7, dy * 0.7 + 0.9, 0)), q: f.q.clone(), open, turn: rand(1.4, 3.2), spin: new THREE.Vector3(0, 0, rand(-1.4, 1.4)) });
     });
     this.remove(f); this.fx.splash(x, y, r, def.juice, dx, dy); this.fx.slash(x, y, dx, dy, 5 + r * 2.4); this.sound.slice(r, f.kind === 'coconut' || f.kind === 'pineapple');
-    if (f.pick) { this.shake = 0.12; f.pick(); return; } if (this.state !== 'play') return;
+    if (f.pick) { this.shake = 0.12; f.pick(); return; } if (this.state !== 'play') return; if (this.duel) { this.battle.cut(f, blade); return; }
     const rare = RARE[f.rare], won = this.add(rare ? rare.points : 1, 1); this.cuts = (this.cuts || 0) + 1; this.hit(); this.fever.slice(x, y); if (rare) this.foundRare(f.rare, x, y, won); if (def.power) this.power(def.power); else if (this.cuts > 3 && !this.photos.list.length) this.photos.want(1, 'NICE SLICE'); const crit = !rare && this.mode === 'classic' && this.cuts > 6 && Math.random() < 0.065;
     if (crit) { this.crits++; this.fever.charge(2); this.fx.critical(x, y, dx, dy, this.add(10)); this.sound.critical(); this.shake = 0.35; }
     // one swipe = one combo. Two hands cutting at the very same moment build one together; otherwise each hand has its own
@@ -168,7 +164,7 @@ export class Game {
 
   /* ---------- bomb ---------- */
   bombHit(f) {
-    if (this.state !== 'play') return; this.closeChains(); this.uncrown(); this.state = 'bomb'; this.frozen = true; this.sound.fuse(false); this.sound.rumble(); this.ui.playing(false);
+    if (this.state !== 'play') return; if (this.duel) { this.battle.bomb(f); return; } this.closeChains(); this.uncrown(); this.state = 'bomb'; this.frozen = true; this.sound.fuse(false); this.sound.rumble(); this.ui.playing(false);
     for (let i = 0; i < 11; i++) this.after(0.12 + i * 0.1, () => { this.fx.ray(f.p.x, f.p.y); this.shake = 0.12 + i * 0.05; });
     this.after(1.3, () => { this.sound.boom(); this.fx.clear(); this.white = 1; for (const o of [...this.fruits]) this.remove(o); this.clearHalves(); });
     this.after(2.1, () => { this.frozen = false; this.fadeWhite = true; this.finish('GAME OVER', 'red'); });
@@ -179,19 +175,19 @@ export class Game {
   clearHalves() { for (const h of this.halves) { this.view.scene.remove(h.g); freeGroup(h.g); } this.halves = []; }
   reset() { this.powers = noPowers(); this.ui.powersOff(); this.worn = 0; this.streak = 0; this.grand = false; this.tier = 0; this.slowmo = 0; this.fx.wear = null; this.timers = []; for (const f of [...this.fruits]) this.remove(f); for (const r of this.rings) this.fx.drop(r.m); this.rings = []; this.pom = null; this.chains = []; this.frozen = false; this.white = 0; this.fadeWhite = false; this.sound.fuse(false); this.fever.reset(); this.king.reset(); this.ui.mult(1); }
   /** A choice: slicing anywhere across its sticker picks it. `hold` = seconds before it can be picked. `at(hw)` = where it sits for this window width. */
-  ring(label, kind, at, y, size, act, hold = 0.5, foot) {
+  ring(label, kind, at, y, size, act, hold = 0.5, foot, stay = false) {
     const x = at(this.view.hw);
     const scale = (size * 1.28) / this.kit.kinds[kind].def.r; // the fruit always fits inside its loop
-    const f = this.spawn(kind, { x, y, gravity: 0, scale, q: new THREE.Quaternion(), w: new THREE.Vector3(), wait: 0.25, reach: 2.25 * size, armed: (this.now || 0) + hold, float: { x, y, s: rand(TAU) } }), m = this.fx.sprite(texture(badge(label, foot)), '#ffffff', -55, -1); m.position.x = x; m.position.y = y; const R = { m, f, at, t: 0, x, y, size: 7.4 * size, gone: 0, d: 4 * size }; this.rings.push(R);
-    f.pick = () => { this.sound.go(); R.gone = 0.001; for (const o of [...this.fruits]) if (o !== f) { o.float = null; o.gravity = 1; o.pick = null; o.wait = 0; o.scrap = true; o.reach = 0; } for (const q of this.rings) if (q !== R) q.gone = 0.001; this.state = 'leaving'; this.after(0.75, act); };
+    const f = this.spawn(kind, { x, y, gravity: 0, scale, q: new THREE.Quaternion(), w: new THREE.Vector3(), wait: 0.25, reach: 2.25 * size, armed: (this.now || 0) + hold, float: { x, y, s: rand(TAU) } }), m = this.fx.sprite(texture(badge(label, foot)), '#ffffff', -55, -1); m.position.x = x; m.position.y = y; const R = { m, f, at, t: 0, x, y, size: 7.4 * size, gone: 0, d: 4 * size, label }; this.rings.push(R);
+    f.pick = () => { this.sound.go(); R.gone = 0.001; R.button?.remove(); if (stay) { this.after(0.35, act); return; } for (const o of [...this.fruits]) if (o !== f) { o.float = null; o.gravity = 1; o.pick = null; o.wait = 0; o.scrap = true; o.reach = 0; } for (const q of this.rings) if (q !== R) q.gone = 0.001; this.state = 'leaving'; this.after(0.75, act); };
   }
   /** Pick a choice without the finger (the clickable buttons on the results). Same cut, same result. */
-  choose(i) { const R = this.rings[i]; if (this.state === 'results' && R && !R.f.dead) this.slice(R.f, 0.9, 0.43, 0, { pass: -1 }); }
+  choose(i) { const R = this.rings[i]; if (['results', 'battle'].includes(this.state) && R && !R.f.dead) this.slice(R.f, 0.9, 0.43, 0, { pass: -1 }); }
   /** The window changed size: put the choices back in place. */
   layout() { for (const R of this.rings) { R.x = R.m.position.x = R.at(this.view.hw); if (R.f.float) R.f.float.x = R.x; } }
   menu() {
-    this.reset(); this.state = 'menu'; this.mode = null; this.ui.screen('menu'); const dx = (hw) => Math.min(5.2, hw - 2.9);
-    this.ring('classic', 'watermelon', (hw) => -dx(hw), -1.05, 1, () => this.begin('classic')); this.ring('zen', 'redApple', dx, -1.05, 1, () => this.begin('zen'));
+    this.reset(); this.state = 'menu'; this.mode = null; this.ui.screen('menu'); const small = clamp(this.view.hw / 7.4, 0.62, 1), dx = (hw) => Math.min(5.6, hw - 2.4 * small);
+    this.ring('classic', 'watermelon', (hw) => -dx(hw), -1.05, small, () => this.begin('classic')); this.ring('zen', 'redApple', () => 0, -1.05, small, () => this.begin('zen')); this.ring('battle', 'pineapple', dx, -1.05, small, () => this.battle.open());
   }
   begin(mode) {
     this.reset(); this.state = 'intro'; this.mode = mode; this.score = 0; this.old = best(mode); this.cuts = 0; this.topCombo = 0; this.longest = 0; this.crits = 0; this.kings = 0; this.topTier = 0; this.found = { golden: 0, rainbow: 0, diamond: 0 }; this.pace = 0; this.rares.newRound(); this.powerIn = rand(8, 12); this.photos.reset(); this.ui.streak(0, 0); this.time = 0; this.lives = 3; this.left = 90; this.waveIn = 0; this.nextPom = 38 + rand(18); this.lastSec = 90; this.ui.screen('game'); this.ui.start(mode, best(mode)); this.ui.playing(true);
@@ -207,7 +203,7 @@ export class Game {
     const mode = this.mode, info = { cut: this.cuts, combo: this.topCombo, longest: this.longest, grand: this.grand, crits: this.crits, tier: this.topTier, kings: this.kings, rares: this.found, photos: this.photos.list }; this.reset(); this.state = 'results'; this.ui.screen('results'); const size = clamp(this.view.hw * 0.08, 0.5, 0.66), foot = 'slice or click';
     this.ring('play again', mode === 'zen' ? 'redApple' : 'watermelon', (w) => w * 0.18, -2.45, size, () => this.begin(mode), 1.5, foot); this.ring('menu', 'orange', (w) => w * 0.7, -2.45, size, () => this.menu(), 1.5, foot); this.ui.results({ mode, score: this.score, best: high, top, ...info });
   }
-  setPaused(v) { if (v && !['play', 'intro'].includes(this.state)) return; this.paused = v; this.sound.fuse(false); this.ui.pause(v); }
+  setPaused(v) { if (this.duel) { if (!v || ['play', 'intro'].includes(this.state)) this.ui.pause(v); return; } if (v && !['play', 'intro'].includes(this.state)) return; this.paused = v; this.sound.fuse(false); this.ui.pause(v); }
 
   /** Throws the next fruit; returns how long to wait before the one after, if that differs from normal. */
   wave() {
@@ -226,7 +222,8 @@ export class Game {
     for (const t of [...this.timers]) { t.s -= real; if (t.s <= 0) { this.timers.splice(this.timers.indexOf(t), 1); t.fn(); } }
     if (this.white) this.fx.flashA = Math.max(this.fx.flashA, this.white); if (this.fadeWhite) { this.white -= real * 1.4; if (this.white <= 0) { this.white = 0; this.fadeWhite = false; } }
 
-    if (this.state === 'play') {
+    if (this.duel && this.state !== 'battle') this.battle.tick(real);
+    if (this.state === 'play' && this.duel) this.powersTick(real); else if (this.state === 'play') {
       if (!this.pom) this.time += real; this.closeChains((c) => this.now - c.t > 0.38);
       if (!this.pom) {
         this.powersTick(real); const P = this.powers, pomUp = this.fruits.some((f) => f.kind === 'pomegranate');
@@ -246,13 +243,13 @@ export class Game {
         if (f.kind === 'bomb') { bomb = true; const tip = new THREE.Vector3(0.6, 1.27, 0).applyQuaternion(f.q).add(f.p); this.fx.dots.add({ kind: Math.random() < 0.5 ? STAR : SPARK, x: tip.x, y: tip.y, vx: rand(-3, 3), vy: rand(-2, 4), size: rand(0.2, 0.6), color: pick(['#ffd52b', '#ff921c', '#ffffff']), life: rand(0.1, 0.26), g: 0.6 }); }
         if (f.rare && Math.random() < 0.4) this.fx.dots.add({ kind: STAR, x: f.p.x + rand(-1.2, 1.2), y: f.p.y + rand(-1.2, 1.2), vx: rand(-0.6, 0.6), vy: rand(-0.6, 0.6), size: rand(0.25, 0.6), color: pick(RARE[f.rare].spark), life: rand(0.3, 0.6), g: 0.05 });
         if (f.kind === 'pomegranate' && !this.pom) if (Math.random() < 0.6) this.fx.dots.add({ kind: STAR, x: f.p.x + rand(-1.4, 1.4), y: f.p.y + rand(-1, 1), vx: rand(-0.8, 0.8), vy: rand(-0.8, 0.8), size: rand(0.2, 0.55), color: pick(['#ff8590', '#ffffff', '#ffd52b']), life: rand(0.4, 0.9), g: 0.1 });
-        const r = this.kit.kinds[f.kind].def.r; if (f.p.y < FLOOR - r - 0.4 && f.v.y < 0) { this.remove(f); if (f.live && !f.special && !f.free && !f.halo && f.kind !== 'bomb' && this.state === 'play') { this.missed(); if (this.mode === 'classic') this.dropFruit(f.p.x); } }
+        const r = this.kit.kinds[f.kind].def.r; if (f.p.y < FLOOR - r - 0.4 && f.v.y < 0) { this.remove(f); if (f.live && !f.special && !f.free && !f.halo && f.kind !== 'bomb' && this.state === 'play') { if (this.duel) this.battle.miss(f); this.missed(); if (this.mode === 'classic') this.dropFruit(f.p.x); } }
       }
       this.sound.fuse(bomb && this.state === 'play' && !this.pom);
       this.halves = this.halves.filter((h) => { h.v.y -= G * 1.12 * dt; h.p.addScaledVector(h.v, dt); h.turn *= Math.exp(-5.2 * dt); turn(h.q, h.open.clone().multiplyScalar(h.turn).add(h.spin), dt); h.g.position.copy(h.p); h.g.quaternion.copy(h.q); if (h.p.y > FLOOR - 2.2) return true; this.view.scene.remove(h.g); freeGroup(h.g); return false; });
     }
     for (const r of [...this.rings]) { r.t += real; if (r.gone) r.gone += real; const k = r.gone ? 1 - smooth(0, 0.45, r.gone) : 1 - (1 - clamp(r.t / 0.45)) ** 3; r.m.scale.setScalar(Math.max(0.001, r.size * k)); r.m.rotation.z = Math.sin(r.t * 1.5 + r.x) * 0.025; r.m.material.opacity = Math.min(1, k * 2); if (r.gone > 0.5) { this.fx.drop(r.m); this.rings = this.rings.filter((q) => q !== r); } }
-    this.wornT += real; this.fx.wear = this.worn && this.seesHead && ['play', 'over'].includes(this.state) ? [this.head, this.worn, this.wornT] : null;
+    this.wornT += real; this.fx.wear = this.worn && this.seesHead && ['play', 'over', 'battle'].includes(this.state) ? [this.head, this.worn, this.wornT] : null;
     this.fx.update(this.frozen ? 0 : dt, real, G);
     // camera: zoom on the pomegranate, shake on big hits
     const z = this.zoom, P = this.pom; z.k += ((P ? 1 : 0) - z.k) * (1 - Math.exp(-real * 5)); if (P) { z.x += (P.f.p.x - z.x) * (1 - Math.exp(-real * 6)); z.y += (P.f.p.y - z.y) * (1 - Math.exp(-real * 6)); } this.shake *= Math.exp(-real * 7);

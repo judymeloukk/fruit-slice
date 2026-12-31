@@ -23,7 +23,6 @@ const workerCode = { name: 'worker', setup(b) {
 const online = { name: 'online', setup(b) {
   const swaps = {
     'main.js': [
-      ['model = loadModel(); model.catch', 'model ||= loadModel(); model.catch'],
       ["say('Getting ready to follow your hands…');", "net.show((n) => say(n < 100 ? `Loading the game… ${n}%` : 'Getting ready to follow your hands…'));"],
       ['tracker.start(); game.menu();', "net.show(null); say(''); tracker.start(); game.menu();"],
     ],
@@ -42,6 +41,7 @@ const engine = 'node_modules/@mediapipe/tasks-vision/wasm/vision_wasm_internal';
 const heavy = { 'd-loader': engine + '.js', 'd-wasm': engine + '.wasm', 'd-model': 'assets/hand_landmarker.task', 'd-face': 'assets/blaze_face_short_range.tflite' };
 let html = swap(read('src/index.html', 'utf8'), '/*CSS*/', css);
 
+if (debug) html = swap(html, 'connect-src blob: data:', 'connect-src ws://localhost:* blob: data:'); // tests bring their own battle server
 if (!web) {
   html = swap(html, '/*JS*/', main.replaceAll('</script', '<\\/script'));
   html = swap(html, '<!--DATA-->', Object.entries(heavy).map(([id, f]) => `<script type="text/plain" id="${id}">${gzipSync(read(f), { level: 9 }).toString('base64')}</script>`).join('\n'));
@@ -52,7 +52,7 @@ if (!web) {
     const all = gzipSync(id === 'code' ? main : read(heavy[id]), { level: 9 }); list[id] = [];
     for (let i = 0; i < all.length; i += size) { const piece = all.subarray(i, i + size), name = createHash('sha1').update(piece).digest('hex').slice(0, 12) + '.bin'; put('public/d/' + name, piece); list[id].push({ name, size: piece.length }); }
   }
-  html = swap(html, 'connect-src blob: data:', "connect-src 'self' blob: data:"); html = swap(html, 'Nothing on this page may talk to the internet:', 'This page only fetches its own files:');
+  html = swap(html, 'connect-src ', "connect-src 'self' "); html = swap(html, 'The only thing this page may talk to is the Fruit Battle server, and only about scores:', 'This page fetches its own files and talks to the Fruit Battle server, only about scores:');
   html = swap(html, '<!--DATA-->', ''); html = swap(html, '/*JS*/', swap(read('src/net.js', 'utf8').replaceAll('\r', ''), '/*LIST*/{}', JSON.stringify(list))); put('public/index.html', html);
   console.log('public/', (html.length / 1e3).toFixed(1) + ' KB page,', Object.values(list).flat().length, 'pieces');
 }

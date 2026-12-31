@@ -1,8 +1,9 @@
 // Everything drawn by hand on the page itself: the name, the meters, the crosses, the icons, and the wobbly edges of buttons and paper.
 import { TAU, canvas } from './paint.js';
-import { INK, WHITE, blob, box, hash, oval, scribble, stroke, wave, write } from './doodle.js';
+import { INK, WHITE, blob, box, hash, oval, scribble, stroke, wave } from './doodle.js';
 import { cross } from './fx.js';
 import { C, RAINBOW, icon, POWERS } from './theme.js';
+import { NAME, letter } from './title.js';
 
 const $ = (id) => document.getElementById(id);
 /** Draw into a canvas on the page, in units of W x H. */
@@ -17,10 +18,10 @@ export class Meter {
   }
 }
 
-/** The name, cut through by one swipe: the top half has slid along the cut. */
+/** The name for the menu, cut through by one swipe: the top half has slid along the cut. */
 export function logo(c) {
-  const W = 900, H = 230, word = canvas(W * 2, H * 2), q = word.getContext('2d'); q.scale(2, 2); write(q, 'fruit slice', W / 2, 106, 168, WHITE, { seed: 3, hop: 0.03 });
-  paint(c, W, H, (x) => { const half = (top) => { x.save(); x.beginPath(); x.moveTo(0, top ? 0 : H); x.lineTo(W, top ? 0 : H); x.lineTo(W, 96); x.lineTo(0, 134); x.closePath(); x.clip(); if (top) x.translate(16, -7); x.drawImage(word, 0, 0, W, H); x.restore(); }; half(false); half(true); stroke(x, [[14, 137], [440, 117], [890, 92]], WHITE, 4.5, 6, { flick: 0.3 }); });
+  const W = 1240, H = 230, word = canvas(W * 2, H * 2), q = word.getContext('2d'); q.scale(2, 2); NAME.forEach((l, i) => { const a = letter(l, 300), w = a.width / a.frames; q.save(); q.translate(74 + i * 113 + (i > 4 ? 52 : 0), 122 + wave(i * 1.7, 3) * 7); q.rotate(wave(i * 2.3, 7) * 0.09); q.drawImage(a, 0, 0, w, a.height, -72, -101, 144, 201.6); q.restore(); });
+  paint(c, W, H, (x) => { const half = (top) => { x.save(); x.beginPath(); x.moveTo(0, top ? 0 : H); x.lineTo(W, top ? 0 : H); x.lineTo(W, 104); x.lineTo(0, 146); x.closePath(); x.clip(); if (top) x.translate(13, -9); x.drawImage(word, 0, 0, W, H); x.restore(); }; half(false); half(true); stroke(x, [[6, 147], [600, 124], [1232, 98]], WHITE, 6, 6, { flick: 0.3 }); });
 }
 export const life = (c, i, lost) => paint(c, 60, 60, (x) => cross(x, 30, 30, 17 + i * 2, lost ? C.red : WHITE, lost ? 9.5 : 6, i + 2));
 export function icons() {

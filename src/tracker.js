@@ -90,12 +90,12 @@ export class Tracker {
   /** Hand the answer on: to the follower, or straight to the game when there is no follower. */
   pass(h, id, hand) {
     if (this.follower) { this.follower.postMessage({ type: 'hand', slot: h.slot, id, hand }); return; }
-    this.show(hand ? [hand, ...hand.more].filter((t) => !t.hide).map((t) => ({ ...t, hand: `${h.slot}.0` })) : [], h.sent);
+    this.show(hand ? [{ ...hand, hand: `${h.slot}.0` }] : [], h.sent);
   }
   /** The face keeps the shape the head finder last saw and moves with the followed eyes. */
   showHead(eyes) { this.onHead(this.face.map((p) => ({ x: 1 - (eyes.x + p.x), y: eyes.y + p.y }))); }
-  /** Positions are mirrored here, like the picture on screen. (kx, ky) is the joint below the fingertip: it says which way the finger points. */
-  show(tips, t) { const now = performance.now(); this.delay += (now - t - this.delay) * 0.1; if (tips.length) this.seen = now; this.onTips(tips.map((q) => ({ x: 1 - q.x, y: q.y, kx: 1 - q.x - q.kx, ky: q.y + q.ky, finger: q.finger, hand: q.hand })), t); }
+  /** Positions are mirrored here, like the picture on screen. */
+  show(tips, t) { const now = performance.now(); this.delay += (now - t - this.delay) * 0.1; if (tips.length) this.seen = now; this.onTips(tips.map((q) => ({ x: 1 - q.x, y: q.y, finger: q.finger, hand: q.hand })), t); }
 }
 /** Do two boxes hold the same hand? */
 function same(a, b) { const w = Math.min(a[2], b[2]) - Math.max(a[0], b[0]), h = Math.min(a[3], b[3]) - Math.max(a[1], b[1]); if (w <= 0 || h <= 0) return false; const A = (a[2] - a[0]) * (a[3] - a[1]), B = (b[2] - b[0]) * (b[3] - b[1]); return (w * h) / Math.min(A, B) > 0.6; }

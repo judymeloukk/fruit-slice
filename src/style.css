@@ -9,10 +9,10 @@ canvas{display:block}
 #video:not(.live){display:none}
 /* one flat, even tint over the camera, only as strong as the room is bright, so white writing always reads */
 #shade{pointer-events:none;background:var(--ink);opacity:var(--tint);transition:opacity .3s}
-[data-screen=start] #shade{opacity:0}[data-screen=menu] #shade{opacity:calc(var(--tint) + .06)}[data-screen=results] #shade{opacity:calc(var(--tint) + .16)}
+[data-screen=start] #shade{opacity:0}[data-screen=menu] #shade{opacity:calc(var(--tint) + .06)}[data-screen=battle] #shade{opacity:calc(var(--tint) + .1)}[data-screen=results] #shade{opacity:calc(var(--tint) + .16)}
 button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;padding:0}
 button:focus-visible{outline:3px dashed #fff;outline-offset:3px}input:focus-visible+canvas{outline:3px dashed var(--ink);outline-offset:3px}
-#hud,#gear,#logo,#hint,#start,#results,#frost,#party{position:fixed;z-index:2}
+#hud,#gear,#logo,#hint,#start,#results,#battle,#wire,#frost,#party{position:fixed;z-index:2}
 /* the scribbled frame of a Fruit Frenzy: four strips that slide along */
 #party{inset:0;z-index:1;pointer-events:none;opacity:0;--b:clamp(16px,3.4vh,32px)}
 #party i{position:absolute;overflow:hidden}#party i:nth-child(odd){left:0;right:0;height:var(--b)}#party i:nth-child(even){top:0;bottom:0;width:var(--b)}
@@ -67,16 +67,17 @@ button:focus-visible{outline:3px dashed #fff;outline-offset:3px}input:focus-visi
 
 /* menu and start */
 #logo{left:0;right:0;top:1.5vh;pointer-events:none;opacity:0;transition:opacity .2s}
-#logo canvas{height:clamp(120px,31vh,300px);max-width:92vw;object-fit:contain;margin:auto}
-[data-screen=start] #logo,[data-screen=menu] #logo{opacity:1}
-[data-screen=start] #logo{top:11vh}
+#logo canvas{height:clamp(104px,26vh,260px);max-width:86vw;object-fit:contain;margin:auto}
+[data-screen=menu] #logo{opacity:1}
+#intro{position:fixed;inset:0;width:100%;height:100%;z-index:1;pointer-events:none;display:none}[data-screen=start] #intro{display:block}
 #hint{left:50%;bottom:clamp(8px,2vh,18px);translate:-50% 0;font-size:clamp(23px,4.6vh,42px);line-height:1.2;opacity:0;transition:opacity .2s;pointer-events:none;white-space:nowrap}
 #hint.show{opacity:1}
-#start{inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:18px;text-align:center;padding:32vh 24px 0}
+#start{inset:0;display:none;flex-direction:column;align-items:center;justify-content:flex-start;gap:1.5vh;text-align:center;padding:calc(3.5vh + min(21.2vh,16vw)*2.6) 24px 0}
+#start #status:not(:empty)+small{display:none}#start #status:empty{display:none}
 [data-screen=start] #start{display:flex}
-#start>p{font-size:clamp(28px,5.6vh,50px);line-height:1.15}
-#start #status{font-size:clamp(22px,3.8vh,32px);max-width:760px;min-height:1.3em;color:var(--yellow)}
-#start small{font-size:clamp(21px,3.5vh,30px)}
+#start>p{font-size:clamp(26px,5vh,46px);line-height:1.1}
+#start #status{font-size:clamp(22px,3.8vh,32px);max-width:760px;min-height:1.1em;color:var(--yellow)}
+#start small{font-size:clamp(18px,3vh,27px);line-height:1.1}
 .big{padding:.55em 1.6em .62em;font-size:clamp(30px,5.8vh,52px);line-height:1.2;color:#fff;background:var(--red)}
 .big:hover{rotate:-1.2deg;scale:1.03}.big:active{scale:.97}.big:disabled{background:#8d86a0;cursor:progress;scale:1;rotate:0deg}
 .link{min-height:44px;padding:4px 16px;text-decoration:underline;text-decoration-thickness:3px;text-underline-offset:7px;font-size:29px}
@@ -108,6 +109,59 @@ button:focus-visible{outline:3px dashed #fff;outline-offset:3px}input:focus-visi
 #photos figcaption{font-size:clamp(14px,2.9vh,25px);line-height:1.5;text-align:center;white-space:nowrap;width:0;min-width:100%;overflow:visible;display:flex;justify-content:center;gap:.4em}
 #photos figure:first-child figcaption{font-size:clamp(21px,4.6vh,40px)}#photos figcaption b{color:var(--red)}
 #results button{position:absolute;border-radius:50%;visibility:hidden}[data-screen=results] #results button{visibility:visible;pointer-events:auto}
+/* Fruit Battle: the rooms, the other player, the winner */
+#battle{inset:0;display:none;text-align:center;pointer-events:none}[data-screen=battle] #battle{display:block}
+#battle button,#battle input{pointer-events:auto}
+#battle>*{position:absolute}
+.over{border-radius:50%}
+#b-title{left:0;right:0;top:4vh;font-size:clamp(56px,15vh,140px);line-height:1;font-weight:400}
+#b-title.won{font-size:clamp(70px,20vh,190px);color:var(--yellow);animation:slam .5s cubic-bezier(.2,1.5,.4,1),wag .5s .5s steps(2) 7}
+#b-title.lost{animation:sink 1.1s cubic-bezier(.3,1.4,.5,1)}#b-title.tie{animation:slam .5s cubic-bezier(.2,1.5,.4,1)}
+@keyframes slam{from{scale:2.6;opacity:0;rotate:-9deg}}@keyframes sink{from{translate:0 -60%;opacity:0}60%{rotate:3deg}}
+#b-how{left:0;right:0;top:21vh;font-size:clamp(24px,4.7vh,42px)}[data-view=door] #b-how{display:block}
+#b-how,#b-room,#b-type,.seat{display:none}
+#b-room,#b-type{left:50%;top:14vh;translate:-50% 0;width:min(92vw,620px);padding:4vh 40px 4.4vh}
+[data-view=wait] #b-room,[data-view=type] #b-type{display:grid;gap:1.8vh;justify-items:center}
+#battle h3{font-weight:400;font-size:clamp(34px,6.4vh,58px);line-height:1.1}
+#b-code{font-size:clamp(76px,17vh,150px);line-height:1;letter-spacing:.09em;margin-right:-.09em;color:var(--red);user-select:text;-webkit-user-select:text;white-space:nowrap;animation:none}
+#b-wait{font-size:clamp(24px,4.2vh,36px);animation:wag 1.2s steps(2) infinite}
+#b-type label{font-size:clamp(22px,3.8vh,32px)}
+#b-input{font:inherit;width:100%;max-width:440px;font-size:clamp(60px,13vh,112px);line-height:1.1;text-align:center;text-transform:uppercase;letter-spacing:.09em;color:var(--red);background:#fff;border:solid var(--ink);border-width:5px 4px 6px 5px;border-radius:14px 22px 12px 26px/22px 12px 24px 14px;padding:.04em 0 .1em;outline:none}
+#b-input:focus{border-color:var(--red)}
+#b-type.no{animation:nope .3s steps(4)}@keyframes nope{25%{translate:calc(-50% - 14px) 0}75%{translate:calc(-50% + 14px) 0}}
+#b-say{left:0;right:0;bottom:15vh;font-size:clamp(24px,4.4vh,38px);color:var(--yellow)}
+[data-view=door] #b-say{bottom:auto;top:27.5vh}[data-view=versus] #b-say{bottom:auto;top:19vh}[data-view=end] #b-say{bottom:auto;top:25vh}
+#b-leave{left:50%;translate:-50% 0;bottom:3.4vh}[data-view=door] #b-leave,[data-view=end] #b-leave,[data-view=match] #b-leave{display:none}[data-view=versus] #b-leave{left:28px;translate:none}
+.seat{color:var(--ink);background:#fff;width:clamp(210px,24vw,380px);padding:2.4vh 18px 3vh;top:29vh;justify-items:center;line-height:1.1;animation:fromleft .45s cubic-bezier(.2,1.2,.4,1)}
+[data-view=versus] .seat,[data-view=end] .seat,[data-view=wait] .seat{display:grid}
+[data-view=wait] .seat{background:none;clip-path:none!important;color:#fff;top:27vh;width:22vw;padding:0}[data-view=wait] .seat[class] b{color:#fff}[data-view=wait] .seat canvas{animation:hop .55s cubic-bezier(.3,0,.6,1) infinite alternate}[data-view=wait] .seat.empty canvas{animation:wag 1.2s steps(2) infinite}
+@media (max-aspect-ratio:13/10){[data-view=wait] .seat{display:none}}
+#b-vs{display:none;left:0;right:0;top:29vh;font-size:clamp(70px,19vh,180px);line-height:1;font-weight:400;color:var(--yellow);rotate:-6deg;animation:slam .45s .2s cubic-bezier(.2,1.5,.4,1) backwards}[data-view=versus] #b-vs{display:block}
+#b-more{display:none;left:50%;translate:-50% 0;bottom:3vh;white-space:nowrap}[data-view=end] #b-more{display:block}
+.seat.p1{left:3.4vw;rotate:-2deg}.seat.p2{right:3.4vw;rotate:2deg;animation-name:fromright}
+@keyframes fromleft{from{translate:-120% 0}}@keyframes fromright{from{translate:120% 0}}
+.seat canvas{height:clamp(110px,23vh,220px);margin-top:-1vh}
+.seat b{font-weight:400;font-size:clamp(28px,5.4vh,50px);color:var(--red)}.seat.p2 b{color:#8f43c4}
+.seat em{font-style:normal;font-size:clamp(20px,3.4vh,30px)}
+.seat span{font-size:clamp(20px,3.5vh,31px);min-height:1.15em}.seat small{font-size:clamp(18px,3vh,27px);line-height:1.2;white-space:pre-line}
+.seat strong{font-weight:400;font-size:clamp(64px,15vh,136px);line-height:.95}.seat strong:empty,.seat small:empty{display:none}
+.seat.ready span{color:#0c9a2c;font-size:clamp(28px,5vh,46px)}.seat.ready canvas,.seat.winner canvas{animation:hop .5s cubic-bezier(.3,0,.6,1) infinite alternate}
+@keyframes hop{from{transform:scale(1.06,.93);transform-origin:50% 100%}to{transform:translateY(-9%) scale(.97,1.04);transform-origin:50% 100%}}
+.seat.winner{scale:1.06;z-index:1}.seat.loser{background:#d9d3dc;translate:0 5vh;rotate:-7deg}.seat.p2.loser{rotate:7deg}.seat.loser canvas{animation:sob .7s steps(2) infinite}
+@keyframes sob{50%{transform:translateY(2.5%) rotate(-2deg)}}
+#wire{left:50%;bottom:clamp(8px,1.6vh,14px);translate:-50% 0;display:flex;align-items:center;gap:.45em;font-size:clamp(17px,2.9vh,25px);line-height:1;pointer-events:none;white-space:nowrap;z-index:3}
+#wire i{width:.72em;height:.68em;border-radius:52% 48% 55% 45%/48% 55% 45% 52%;background:#4fd04f}#wire.slow i{background:var(--yellow)}#wire.off i{background:var(--red);animation:wag .4s steps(2) infinite}#wire.off,#wire.slow{color:var(--yellow)}
+[data-screen=battle] #wire{left:auto;right:92px;top:36px;bottom:auto;translate:none}
+#me,#rival,#m-lead{display:none}
+.duel #me{display:block;position:absolute;left:30px;top:clamp(8px,1.8vh,18px);font-size:clamp(20px,3.8vh,34px);line-height:1}
+.duel #scorebox{top:clamp(32px,6.2vh,57px)}.duel #heat,.duel #best{display:none}.duel #meter{top:clamp(104px,22.5vh,200px)}
+.duel #rival{display:grid;justify-items:end;position:absolute;right:28px;top:clamp(8px,1.8vh,18px);line-height:1}
+#rival em{font-style:normal;font-size:clamp(20px,3.8vh,34px)}#rival b{font-weight:400;margin-top:.04em;font-size:clamp(62px,15.5vh,136px);line-height:.95;transform-origin:100% 60%}#rival b.bump{animation:bump .2s}
+#rival canvas{position:absolute;right:100%;top:clamp(34px,6.6vh,60px);margin-right:12px;height:clamp(34px,7.4vh,64px)}#rival.away{opacity:.55}
+.duel #clock{right:auto;left:50%;translate:-50% 0;top:clamp(4px,1vh,10px);font-size:clamp(46px,11vh,96px)}
+.duel #m-lead{display:block;position:absolute;left:50%;translate:-50% 0;top:clamp(56px,13.4vh,118px);height:clamp(20px,4vh,34px)}
+.duel #powers{bottom:clamp(34px,6.4vh,56px)}
+
 #panel{position:fixed;inset:0;z-index:5;display:grid;place-items:center;background:#17131a99}
 #panel .card{width:min(92vw,440px);display:grid;gap:20px;justify-items:center}
 .switch{display:flex;gap:28px;align-items:center;justify-content:space-between;width:100%;font-size:38px;cursor:pointer;min-height:60px}

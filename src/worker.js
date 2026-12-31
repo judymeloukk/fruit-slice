@@ -1,4 +1,4 @@
-// Three jobs, each in its own copy of this worker: find one hand and its raised fingers (the hand model, one copy for each hand),
+// Three jobs, each in its own copy of this worker: find one hand and the finger it cuts with (the hand model, one copy for each hand),
 // follow the fingertips of both hands (and the head, when it wears a crown) through every camera frame in between, and find the head.
 // Runs off the main thread so the game stays smooth.
 import { FaceDetector, HandLandmarker } from '@mediapipe/tasks-vision';
@@ -30,7 +30,7 @@ function follow(data) {
   if (data.type === 'drop') { hands[data.slot].reset(); return; }
   if (data.type === 'head') { head.correct(data.id, data.head); return; }
   const s = performance.now(), f = data.frame, w = SMALL, h = Math.round((SMALL * f.height) / f.width); if (!pad || pad.canvas.height !== h) pad = new OffscreenCanvas(w, h).getContext('2d', { willReadFrequently: true });
-  pad.drawImage(f, 0, 0, w, h); f.close(); const planes = toPlanes(pad.getImageData(0, 0, w, h).data, w, h), at = hands.map((q) => q.push(data.id, data.ts, planes)), tips = hands.flatMap((q, slot) => q.tips().map((t) => ({ ...t, hand: `${slot}.${q.who}` })));
+  pad.drawImage(f, 0, 0, w, h); f.close(); const planes = toPlanes(pad.getImageData(0, 0, w, h).data, w, h), at = hands.map((q) => q.push(data.id, data.ts, planes)), tips = at.flatMap((p, slot) => (p && p.x > -0.03 && p.y > -0.03 && p.x < 1.03 && p.y < 1.03 ? [{ finger: p.finger, x: p.x, y: p.y, hand: `${slot}.${hands[slot].who}` }] : []));
   postMessage({ type: 'tip', id: data.id, ts: data.ts, tips, at, head: head.push(data.id, data.ts, planes), ms: performance.now() - s });
 }
 
@@ -51,12 +51,10 @@ function look(f, cover) {
   const W = f.width, h = f.height, w = view.s; if (!sheet || sheet.canvas.height !== h || sheet.canvas.width !== w) sheet = new OffscreenCanvas(w, h).getContext('2d', { willReadFrequently: true });
   sheet.drawImage(f, -view.x, 0); if (cover) { const [x0, y0, x1, y1] = cover; sheet.fillStyle = '#6d6d6d'; sheet.fillRect(x0 * W - view.x, y0 * h, (x1 - x0) * W, (y1 - y0) * h); } return sheet.canvas;
 }
-/** What the game needs from the model's 21 points: every raised finger, the leading one first, and the box the hand fills. */
+/** What the game needs from the model's 21 points: the finger that cuts, and the box the hand fills. */
 function describe(p, world, side) {
-  const lead = picker.pick(world), up = picker.raised(world), inside = (n) => p[n].x > 0 && p[n].x < 1 && p[n].y > 0 && p[n].y < 1, n = inside(lead) ? lead : up.find((k) => k !== 4 && inside(k)) || lead;
-  const tip = (k) => { const b = p[k === 4 ? 2 : k - 3], j = p[k - 2]; return { finger: k, x: p[k].x, y: p[k].y, bx: b.x, by: b.y, kx: j.x - p[k].x, ky: j.y - p[k].y }; }, X = p.map((q) => q.x), Y = p.map((q) => q.y);
-  // a closed fist still cuts with its leading finger; once any finger is up, only raised ones carry a sword
-  return { ...tip(n), up: n === lead ? picker.up : picker.r[n], hide: up.length > 0 && !up.includes(n), more: up.filter((k) => k !== n).map(tip), side, box: [Math.min(...X), Math.min(...Y), Math.max(...X), Math.max(...Y)] };
+  const n = picker.pick(world), tip = p[n], base = p[n - 3], X = p.map((q) => q.x), Y = p.map((q) => q.y);
+  return { finger: n, x: tip.x, y: tip.y, bx: base.x, by: base.y, up: picker.up, side, box: [Math.min(...X), Math.min(...Y), Math.max(...X), Math.max(...Y)] };
 }
 
 onmessage = async ({ data }) => {
@@ -74,7 +72,7 @@ onmessage = async ({ data }) => {
     const W = data.frame.width; view = aim(W, data.frame.height, data); const r = lm.detectForVideo(look(data.frame, data.cover), lastTs);
     if (r.landmarks.length) {
       const p = r.landmarks[0].map((q) => ({ x: (view.x + q.x * view.s) / W, y: q.y })); lost = turn = 0; tips = [describe(p, r.worldLandmarks[0], r.handedness?.[0]?.[0]?.categoryName)]; held = (tips[0].box[0] + tips[0].box[2]) / 2;
-    } else { held = null; if (++lost > 3) picker.known = false; if (lost > 12) picker.reset(); } // the hand left the picture: the next one is a new hand, and later on it starts again from the index finger
+    } else { held = null; if (++lost > 12) picker.reset(); } // the hand left the picture: start again from the index finger
   } catch (e) { postMessage({ type: 'warn', message: String(e?.message || e) }); }
   data.frame.close();
   postMessage({ type: 'tips', id: data.id, tips, ms: performance.now() - t0 });
