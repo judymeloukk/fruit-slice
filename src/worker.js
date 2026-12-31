@@ -74,7 +74,7 @@ onmessage = async ({ data }) => {
     const W = data.frame.width; view = aim(W, data.frame.height, data); const r = lm.detectForVideo(look(data.frame, data.cover), lastTs);
     if (r.landmarks.length) {
       const p = r.landmarks[0].map((q) => ({ x: (view.x + q.x * view.s) / W, y: q.y })); lost = turn = 0; tips = [describe(p, r.worldLandmarks[0], r.handedness?.[0]?.[0]?.categoryName)]; held = (tips[0].box[0] + tips[0].box[2]) / 2;
-    } else { held = null; if (++lost > 12) picker.reset(); } // the hand left the picture: start again from the index finger
+    } else { held = null; if (++lost > 3) picker.known = false; if (lost > 12) picker.reset(); } // the hand left the picture: the next one is a new hand, and later on it starts again from the index finger
   } catch (e) { postMessage({ type: 'warn', message: String(e?.message || e) }); }
   data.frame.close();
   postMessage({ type: 'tips', id: data.id, tips, ms: performance.now() - t0 });
