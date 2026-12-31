@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Fruit Slice</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<!-- Nothing on this page may talk to the internet: camera frames never leave the computer. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' blob:; worker-src blob:; connect-src blob: data:; img-src blob: data:; media-src blob: mediastream:; style-src 'unsafe-inline'; font-src data:">
+<style>/*CSS*/</style>
+</head>
+<body data-screen="start">
+<div id="stage">
+  <video id="video" playsinline muted></video>
+  <div id="shade"></div>
+  <canvas id="gl"></canvas>
+  <canvas id="fx"></canvas>
+</div>
+<div id="frost"></div>
+<div id="party"><i></i><i></i><i></i><i></i></div>
+
+<div id="hud">
+  <div id="scorebox"><b id="score">0</b><em>2×</em><span id="best"></span></div>
+  <div id="heat" aria-hidden="true"><canvas id="m-heat"></canvas><b>frenzy</b></div>
+  <div id="meter" aria-hidden="true"><canvas id="m-crown"></canvas><canvas id="m-streak"></canvas></div>
+  <div id="king" aria-hidden="true"><b>king watermelon</b><canvas id="m-king"></canvas><p><strong id="k-left">10</strong> <span id="k-word">slices left</span></p><canvas id="k-cross"></canvas></div>
+  <div id="lives"><canvas></canvas><canvas></canvas><canvas></canvas></div>
+  <b id="clock">1:30</b>
+  <div id="powers"></div>
+  <button id="pause" class="round" aria-label="Pause"><canvas id="i-pause"></canvas></button>
+</div>
+<button id="gear" class="round" aria-label="Settings"><canvas id="i-gear"></canvas></button>
+
+<h1 id="logo" aria-label="Fruit Slice"><canvas id="i-logo" aria-hidden="true"></canvas></h1>
+<p id="hint" role="status"></p>
+
+<section id="start">
+  <p>Every finger is a sword</p>
+  <button id="go" class="big">Turn on camera</button>
+  <div id="outside" class="card" hidden><h2>Open this in your browser</h2><p>The camera is blocked here because the game is open inside another app.</p><p>Go to the folder with the Fruit Slice file and double-click it.</p></div>
+  <p id="status" role="status"></p>
+  <small>Your camera stays on this computer. Nothing is sent anywhere.</small>
+</section>
+
+<section id="results">
+  <div id="receipt"><h2>Fruit Stand</h2><p id="r-mode"></p><dl><dt>Fruit sliced</dt><dd id="r-cut"></dd><dt>Best combo</dt><dd id="r-combo"></dd><dt class="classic">Critical hits</dt><dd id="r-crits" class="classic"></dd><dt>Longest streak</dt><dd id="r-streak"></dd><dt>Best crown</dt><dd id="r-crown"></dd><dt>Rare fruit</dt><dd id="r-rare" role="img"><i id="r-golden"></i><i id="r-rainbow"></i><i id="r-diamond"></i></dd></dl><p class="total">Total</p><b id="r-score">0</b><p id="r-best"></p><p id="r-title"><canvas id="r-stamp"></canvas><span></span></p></div>
+  <div id="photos"></div>
+  <button id="again" aria-label="Play again"></button>
+  <button id="tomenu" aria-label="Main menu"></button>
+</section>
+
+<div id="panel" hidden>
+  <div class="card" role="dialog" aria-labelledby="p-title">
+    <h2 id="p-title">Settings</h2>
+    <label class="switch"><span>Sound</span><input type="checkbox" id="sound" role="switch"><canvas id="i-check"></canvas></label>
+    <button id="p-resume" class="big">Resume</button>
+    <button id="p-menu" class="link">Main menu</button>
+  </div>
+</div>
+<script>/*JS*/</script>
+<!--DATA-->
+</body>
+</html>

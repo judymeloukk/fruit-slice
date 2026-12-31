@@ -1,0 +1,16 @@
+{
+  "name": "fruit-slice",
+  "version": "1.0.0",
+  "description": "A fruit slicing game you play with your hands in front of the camera",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "build:web": "node build.mjs --web"
+  },
+  "dependencies": {
+    "@mediapipe/tasks-vision": "1.5.0",
+    "esbuild": "0.28.2",
+    "three": "0.188.0"
+  }
+}
