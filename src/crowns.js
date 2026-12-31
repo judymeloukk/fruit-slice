@@ -17,7 +17,10 @@ export const toNext = (streak) => { const l = tierOf(streak); if (l === TIERS.le
 /** Band width on a real head, in centimetres. */
 export const crownSize = [0, 17, 17.5, 18.5, 20, 24];
 
-const GOLD = '#ffc21c', DEEP = '#d98a00', LEAF = '#1fbf3a', DARK = '#0c7d2c', sharp = (p) => p.flatMap((q) => [q, q]);
+/** The crown skin from the shop: gold, its lines, leaves, dark leaves. */
+const PLAIN = ['#ffc21c', '#d98a00', '#1fbf3a', '#0c7d2c']; let worn = { id: 'classic', colors: PLAIN };
+export const wearCrown = (skin) => { worn = skin; };
+let [GOLD, DEEP, LEAF, DARK] = PLAIN; const sharp = (p) => p.flatMap((q) => [q, q]);
 const LEAVES = [[-66, 24], [-104, -40], [-60, -18], [-62, -96], [-26, -40], [-4, -122], [22, -42], [58, -100], [58, -20], [104, -46], [66, 24]], TALL = LEAVES.map(([a, b]) => [a * 1.1, b * (b < 0 ? 1.24 : 1)]);
 const ZIGZAG = [[-78, 30], [-90, -44], [-42, 2], [-5, -68], [30, 0], [84, -52], [74, 28]], HIGH = [[-78, 30], [-96, -52], [-58, -12], [-46, -82], [-18, -26], [2, -100], [24, -26], [50, -84], [58, -12], [96, -56], [76, 28]];
 const BAND = [[-80, 8], [-80, 8], [0, 20], [80, 6], [80, 6], [77, 32], [77, 32], [0, 46], [-76, 34], [-76, 34]];
@@ -34,7 +37,9 @@ const ART = [
 
 /** The drawing for a crown level (1..4, or RECORD). (ox, oy) is the band's middle, W x H its size, `tall` how far it reaches above that. */
 const W = 290, H = 250, OY = 190;
-export const crown = (level) => once('crown' + level, () => Object.assign(frames(W, H, 580, (x, s) => { x.translate(0, OY - H / 2); ART[level - 1](x, 3 + s * 13); }), { W, H, ox: W / 2, oy: OY, tall: [0, 122, 72, 104, 152, 152][level] }));
+export const crown = (level, skin = worn) => once('crown' + level + skin.id, () => { [GOLD, DEEP, LEAF, DARK] = skin.colors; return Object.assign(frames(W, H, 580, (x, s) => { x.translate(0, OY - H / 2); ART[level - 1](x, 3 + s * 13); }), { W, H, ox: W / 2, oy: OY, tall: [0, 122, 72, 104, 152, 152][level] }); });
+/** The crown a boss wears never changes. */
+export const bossCrown = () => crown(2, { id: 'classic', colors: PLAIN });
 /** Draw a crown with the middle of its band at (0, 0). */
 export const putCrown = (x, level, f = 0) => { const c = crown(level); still(x, c, f, -c.ox, -c.oy, c.W, c.H); };
 /** Copy a crown into a small HUD canvas; `k` of it is coloured in so far, the rest waits as a pale shape. */

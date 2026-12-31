@@ -1,7 +1,7 @@
 // How each fruit is doodled: `body` is flat blobs in drawing order (the one called `main` is what gets cut), then a few quick lines, then two dots for eyes.
 // `cut` is what shows inside: a rind, the flesh, and whatever is in it. Units: about 60 to a fruit's edge, y down.
 import { TAU } from './paint.js';
-import { INK, WHITE, blob, dot, flick, hash, inset, oval, stroke, trace, wave, within } from './doodle.js';
+import { INK, WHITE, blob, dot, flick, hash, inset, oval, star, stroke, trace, wave, within } from './doodle.js';
 
 const g = '#1fbf3a', gd = '#0c7d2c', stem = '#5b2d10';
 const ticks = (list, c, w = 4) => list.map(([a, b, dx = 1.5, dy = 5]) => [[[a, b], [a + dx, b + dy]], c, w]);
@@ -44,6 +44,14 @@ export const ART = {
   bomb: { r: 48, A: 82, px: 448, main: 0, body: [[[[0, -42], [32, -32], [46, 0], [36, 34], [4, 48], [-32, 38], [-47, 4], [-34, -30]], '#23232b']], lines: [[[[12, -42], [16, -56], [28, -60]], '#c9a06a', 6]], eyes: [0, 5, 20, '#ff4a3d', 1.35], cross: true },
 };
 ART.king = { ...ART.watermelon, px: 640, eyes: null }; // his own face goes on top
+/* the bosses of Boss Rush (their faces are in boss-art.js) and what they throw at the player */
+const THORNS = Array.from({ length: 36 }, (_, i) => { const a = (i / 36) * TAU, r = i % 2 ? 49 : 61 + hash(i) * 3; return [Math.cos(a) * r, Math.sin(a) * r * 0.98]; }).flatMap((p) => [p, p]);
+ART.megaPine = { ...ART.pineapple, px: 640, eyes: null };
+ART.durian = { r: 58, A: 68, px: 640, main: 0, body: [[THORNS, '#a9b32f']], lines: [[-34, -30], [0, -40], [32, -30], [-44, 2], [44, 4], [-36, 34], [0, 44], [34, 34], [-20, -14], [22, -14]].flatMap(([a, b]) => [[[[a - 7, b + 6], [a - 7, b + 6], [a, b - 7], [a, b - 7], [a + 7, b + 6]], '#6f7a12', 4]]), eyes: null, cut: { rind: '#8d981f', flesh: '#fff3bf', k: 0.78, blobs: [[oval(17, 26, 4, -17, 0), '#ffdf6b'], [oval(16, 25, 7, 18, 2), '#ffdf6b']], lines: [] } };
+ART.cub = { ...ART.durian, px: 384, eyes: [0, -6, 32, INK, 1.7], cross: INK }; // the little durian on the menu
+ART.goldApple = { ...ART.redApple, px: 512, body: [[APPLE, '#ffc21c'], leaf(4, -44, 1)], eyes: null, cut: { ...ART.redApple.cut, rind: '#e39a00', flesh: '#fff3bf' } };
+ART.seed = { r: 46, A: 62, main: 0, body: [[[[0, -52], [0, -52], [26, -14], [34, 18], [18, 42], [-6, 46], [-30, 32], [-34, 6], [-22, -22]], '#3b0d16']], lines: [], eyes: [2, 12, 22, WHITE, 1.7], cross: WHITE, cut: { rind: '#3b0d16', flesh: '#c98a4b', k: 0.8, lines: [] } };
+ART.flame = { r: 48, A: 66, main: 0, body: [[[[0, -60], [0, -60], [14, -34], [34, -42], [34, -42], [36, -10], [50, 4], [40, 34], [8, 50], [-26, 44], [-46, 16], [-40, -14], [-40, -14], [-22, -18], [-18, -44]], '#ff5a1f'], [[[2, -24], [2, -24], [18, 0], [26, 18], [10, 38], [-12, 36], [-26, 18], [-12, 0]], '#ffd52b', 1]], lines: [], eyes: [0, 18, 20, INK, 1.4], cross: INK, cut: { rind: '#ff5a1f', flesh: '#ffd52b', k: 0.72, lines: [] } };
 /** The flat cut face and rind follow the body, so any fruit can be cut anywhere. */
 const RARE = {
   golden: { rind: '#ffbf14', flesh: '#ffe894', line: '#d98a00', leaf: '#e39a00', light: '#fff3bf' },
@@ -53,10 +61,10 @@ export const BOW = ['#f53b4c', '#ff921c', '#ffd52b', '#4fd04f', '#38a6f0', '#a56
 const bands = (x, s, turn) => { for (let i = -5; i < 6; i++) { const c = BOW[(((i + turn) % 6) + 6) % 6], u = i * 21; blob(x, [[u - 40, -92], [u - 40, -92], [u - 17, -92], [u - 17, -92], [u + 12 + wave(i, s) * 4, 0], [u + 30, 92], [u + 30, 92], [u + 6, 92], [u + 6, 92], [u - 12 + wave(i - 1, s) * 4, 0]], c, s + i, 1.5); } };
 
 export function eyes(x, [ex, ey, gap, col = INK, k = 1], s, cross) {
-  for (const e of [-0.5, 0.5]) { const a = ex + e * gap, b = ey + e * 1.5; if (cross) stroke(x, [[a - 6.5 * Math.sign(e), b - 7], [a + 6 * Math.sign(e), b - 13]], col, 5, s + 2); dot(x, a, b, 3.5 * k, 4.3 * k, col); }
+  for (const e of [-0.5, 0.5]) { const a = ex + e * gap, b = ey + e * 1.5; if (cross) { const up = cross === true ? 0 : 3; stroke(x, [[a - 6.5 * Math.sign(e), b - 7 - up], [a + 6 * Math.sign(e), b - 13 - up]], col, 5, s + 2); } dot(x, a, b, 3.5 * k, 4.3 * k, col); }
 }
 /** Draw a fruit, whole or showing its inside. `s` is which frame of the flip book. */
-export function drawFruit(x, name, s = 0, { inside = false, rare = null } = {}) {
+export function drawFruit(x, name, s = 0, { inside = false, rare = null, skin = 'plain' } = {}) {
   const f = ART[name], R = RARE[rare], bow = rare === 'rainbow', seed = 3 + s * 50, amp = 1.15;
   if (name === 'bomb') for (let i = 0; i < 9; i++) { const a = (i / 9) * TAU + 0.35 + (s === 1 ? 0.05 : 0); if (Math.abs(a - 5.15) > 0.45) flick(x, 0, 2, a, 58 + (hash(i + s) - 0.5) * 3, 70 + hash(i * 3 + s) * 5, '#ff3b30', 5.5, i + s * 9); }
   f.body.forEach(([p, c, on], i) => {
@@ -67,8 +75,20 @@ export function drawFruit(x, name, s = 0, { inside = false, rare = null } = {}) 
     blob(x, C.inner || core(C.k), R ? R.flesh : C.flesh, seed + 20, amp); (C.blobs || []).forEach(([q, k], j) => blob(x, q, R ? (j % 2 ? R.rind : R.light) : k, seed + 30 + j, 0.8)); C.lines.forEach(([q, k, w], j) => stroke(x, q, R ? R.line : k, w, seed + 5 + j, { amp: 0.6 }));
   });
   if (!inside) f.lines.forEach(([p, c, w], i) => stroke(x, p, R ? R.line : bow ? WHITE : c, w, seed + i + 5, { amp: 0.8 })); else f.lines.forEach(([p, c, w], i) => { if (c === stem || (f.cut.inner && w >= 6)) stroke(x, p, R ? R.line : c, w, seed + i + 5, { amp: 0.8 }); });
-  if (!inside && f.eyes) eyes(x, name === 'passion' && rare ? [9, 3, 13] : f.eyes, seed, f.cross);
+  if (inside || !f.eyes) return; const at = name === 'passion' && rare ? [9, 3, 13] : f.eyes, wear = f.cross ? null : OUTFITS[skin]; if (!wear?.instead) eyes(x, at, seed, f.cross); wear?.draw(x, f, at, seed);
 }
+/* ---------- fruit skins from the shop: small things a fruit can wear ---------- */
+const top = (f) => f.body[f.main][0].reduce((a, b) => (b[1] < a[1] ? b : a));
+const OUTFITS = {
+  sleepy: { instead: true, draw(x, f, [ex, ey, gap, col = INK], s) { for (const e of [-0.6, 0.6]) stroke(x, [[ex + e * gap - 5.5, ey - 1], [ex + e * gap, ey + 3.5], [ex + e * gap + 5.5, ey - 1]], col, 3.6, s + e, { amp: 0.4 }); stroke(x, [[ex + 15, ey - 22], [ex + 15, ey - 22], [ex + 25, ey - 23], [ex + 25, ey - 23], [ex + 16, ey - 12], [ex + 16, ey - 12], [ex + 27, ey - 13]], WHITE, 3.6, s + 3, { amp: 0.4 }); } },
+  shades: { instead: true, draw(x, f, [ex, ey, gap], s) { stroke(x, [[ex - gap * 0.5 - 15, ey - 5], [ex, ey - 6], [ex + gap * 0.5 + 15, ey - 6]], INK, 4.5, s, { amp: 0.5 }); for (const e of [-1, 1]) blob(x, [[-10, -7], [-10, -7], [10, -7], [10, -7], [8, 5], [0, 9], [-8, 5]].map(([a, b]) => [ex + e * (gap * 0.5 + 5.5) + a, ey + b]), INK, s + e, 0.6); } },
+  tash: { draw(x, f, [ex, ey], s) { blob(x, [[0, 9], [-9, 6], [-18, 12], [-25, 9], [-25, 9], [-24, 18], [-13, 20], [0, 14], [13, 20], [24, 18], [25, 9], [25, 9], [18, 12], [9, 6]].map(([a, b]) => [ex + a, ey + b]), f.eyes[3] === WHITE ? WHITE : '#3b1d0c', s, 0.7); } },
+  party: { room: 24, draw(x, f, at, s) { const [a, b] = top(f); blob(x, [[a - 15, b + 7], [a - 15, b + 7], [a + 3, b - 29], [a + 3, b - 29], [a + 17, b + 5], [a + 17, b + 5], [a, b + 11]], '#38a6f0', s, 0.8); stroke(x, [[a - 7, b - 6], [a + 11, b - 12]], '#ffd52b', 5, s, { amp: 0.4 }); dot(x, a + 3, b - 31, 6, 6, '#f53b4c'); } },
+  pirate: { instead: true, draw(x, f, [ex, ey, gap], s) { const p = f.body[f.main][0]; within(x, p, s + f.main, 1.15, () => stroke(x, [[ex - 80, ey + 12], [ex + gap * 0.6, ey - 2], [ex + 80, ey - 24]], INK, 4, s, { amp: 0.6 })); blob(x, oval(9.5, 9, 4, ex + gap * 0.6, ey), INK, s, 0.6); eyes(x, [ex - gap * 0.5, ey, 0, f.eyes[3] === WHITE ? WHITE : INK], s); } },
+  royals: { room: 20, draw(x, f, at, s) { const [a, b] = top(f); blob(x, [[-15, 8], [-19, -12], [-8, -3], [0, -20], [8, -3], [19, -13], [15, 8]].flatMap((q) => [q, q]).map(([u, v]) => [a + u, b + v]), '#ffc21c', s, 0.7); dot(x, a, b - 1, 3.6, 3.6, '#f53b4c'); } },
+};
+/** Extra room a skin needs above a fruit, in the same units as the drawings. */
+export const skinRoom = (skin) => OUTFITS[skin]?.room || 0;
 function facets(x, s) { for (const p of [[[-70, -14], [-24, -20], [0, -70]], [[-24, -20], [26, -14], [70, -34]], [[-24, -20], [-10, 30], [-40, 74]], [[26, -14], [-10, 30], [30, 74]], [[26, -14], [72, 22]]]) stroke(x, p.flatMap((q) => [q, q]), '#c8f1ff', 4, s, { amp: 0.8 }); }
 /** The outline that gets cut, as points. */
 export const outline = (name) => trace(ART[name].body[ART[name].main][0], true, 4);

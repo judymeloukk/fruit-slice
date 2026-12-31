@@ -30,7 +30,8 @@ export const kingFace = (mood) => once('king' + mood, () => frames(512, 400, 448
   if (mood === 1) blob(x, [[164, -98], [164, -98], [184, -56], [164, -38], [146, -56]], '#8adfff', s, 1);
 }));
 /** A cut left in the king's rind. */
-export const gash = () => once('gash', () => frames(384, 96, 384, (x) => { blob(x, [[-184, 0], [-184, 0], [-60, -30], [70, -28], [184, 2], [184, 2], [60, 32], [-70, 30]], '#f53b4c', 3, 2.4); }, 1));
+/** A cut in a boss's skin; `plain` is white, to take the colour of the juice. */
+export const gash = (plain = false) => once('gash' + plain, () => frames(384, 96, 384, (x) => { blob(x, [[-184, 0], [-184, 0], [-60, -30], [70, -28], [184, 2], [184, 2], [60, 32], [-70, 30]], plain ? '#ffffff' : '#f53b4c', 3, 2.4); }, 1));
 
 /** What flies out when the king bursts. */
 export const confetti = () => ['wedge', 'star', 'leaf', 'half', 'drop'].map((k) => once('bit' + k, () => frames(150, 150, 150, (x) => {

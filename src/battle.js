@@ -50,7 +50,7 @@ export class Battle {
   }
   on_start(m) {
     this.at = m.at; if (this.tally && this.round === m.round && !m.log) return; // only the line was new, the match goes on
-    const { g } = this; this.round = m.round; this.over = null; this.won = false; this.tally = new Tally(m.seed); this.them = { score: 0, tier: 0, streak: 0 }; this.ended = false; this.count = null; this.spots = new Map(); this.hands = new Map(); this.second = SECONDS; this.lastPay = 0;
+    const { g } = this; this.round = m.round; this.over = null; this.won = false; this.tally = new Tally(m.seed); this.g.save.begin('battle'); this.them = { score: 0, tier: 0, streak: 0 }; this.ended = false; this.count = null; this.spots = new Map(); this.hands = new Map(); this.second = SECONDS; this.lastPay = 0;
     for (const e of m.log || []) this.tally.event(...e);
     g.reset(); g.photos.reset(); Object.assign(g, { mode: 'battle', state: 'intro', score: this.tally.score, old: 0, cuts: 0, longest: 0, topCombo: 0, crits: 0, kings: 0, topTier: 0, found: { golden: 0, rainbow: 0, diamond: 0 }, time: 0, streak: this.tally.streak });
     this.waiting = [...this.tally.byId.values()].filter((f) => !this.tally.gone.has(f.id)).sort((a, b) => a.at - b.at); g.ui.screen('game'); g.ui.start('battle', 0); g.ui.score(g.score); g.ui.streak(0, 0); g.crowned(); g.ui.playing(true); this.view = 'match'; this.ui.show('match'); this.ui.rival(); this.ui.lead();
@@ -104,13 +104,16 @@ export class Battle {
 
   /* ---------- who won ---------- */
   finale(m) {
-    const { g } = this, hw = g.view.hw, tie = m.winner === null, won = m.winner === this.me; this.tally = null; this.stage('end'); this.won = won; this.ui.end(m); this.ui.seats();
+    const { g } = this, hw = g.view.hw, tie = m.winner === null, won = m.winner === this.me, { tally } = this; this.tally = null; this.stage('end'); this.won = won; if (tally) this.bank(g.save, tally, tie ? 'tied' : won ? 'won' : 'lost'); this.ui.end(m); this.ui.seats();
     if (won) {
       g.worn = RECORD; g.wornT = 0; g.sound.crown(RECORD); g.sound.kingFalls(); g.shake = 0.9; g.fx.flash('255,213,43', 0.6); const party = (n) => { if (g.state !== 'battle' || this.view !== 'end' || this.over !== m) return; g.fx.explode(rand(-0.7, 0.7) * hw, rand(0, 3.5), confetti(), 16); for (let i = 0; i < 24; i++) { const a = rand(TAU), s = rand(3, 12), x = rand(-hw, hw); g.fx.dots.add({ kind: STAR, x, y: rand(0, 4), vx: Math.cos(a) * s, vy: Math.sin(a) * s, size: rand(0.3, 0.8), color: pick(RAINBOW), life: rand(0.5, 1.1), g: 0.6 }); } if (n > 6) for (let i = 0; i < 7; i++) g.fx.ray(0, 3.4, pick(['255,213,43', '255,255,255', '255,146,28']), 0.5); if (n) g.after(0.55, () => party(n - 1)); }; party(9); }
     else if (tie) { g.sound.combo(6); g.fx.explode(0, 1, confetti(), 26); }
     else { g.sound.uncrown(); const drip = (n) => { if (this.view !== 'end' || this.over !== m) return; for (let i = 0; i < 5; i++) g.fx.dots.add({ kind: DROP, x: rand(-hw, hw), y: 5.4, vx: 0, vy: rand(-9, -5), size: rand(0.16, 0.34), color: pick(['#8adfff', '#5cc6f2', '#bfeeff']), life: 1.6, g: 0.7 }); if (n) g.after(0.07, () => drip(n - 1)); }; drip(46); }
     const last = m.why === 'left'; this.g.after(1.3, () => { if (this.over !== m || this.view !== 'end') return; this.choices(last ? ['new match', 'watermelon', () => 0, -1.25, 0.76, () => { this.over = null; this.stage('wait'); this.ui.code(this.link.seat?.code); if (this.room?.seats.every(Boolean)) this.ready(); }] : ['rematch', 'watermelon', () => 0, -1.25, 0.76, () => { this.link.say({ k: 'ready' }); this.ui.wants = true; this.ui.seats(); }, true]); });
   }
+  /** The match goes into the player's own figures. */
+  /** The match counts for experience, coins and the statistics. */
+  bank(save, tally, result) { const { g } = this; Object.assign(save.round, { cuts: tally.cuts, score: tally.score, secs: Math.min(SECONDS, Math.round(tally.t / 1000)), combo: tally.topCombo, longest: tally.longest, hits: tally.bombs, tier: g.topTier, rares: { ...g.found } }); const gain = save.finish(); save.duel(result); g.ui.gain(gain); }
   /** How long the other player still has to come back. */
   get patience() { return Math.ceil((AWAY - (performance.now() - (this.awaySince || performance.now()))) / 1000); }
 }

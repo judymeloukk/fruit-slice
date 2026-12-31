@@ -1,6 +1,6 @@
 // The fruit catalogue, and how each one is shown and cut. The drawings themselves live in art.js.
 import * as THREE from 'three';
-import { ART, drawFruit, outline } from './art.js';
+import { ART, drawFruit, outline, skinRoom } from './art.js';
 import { INK, WHITE, frames, wave } from './doodle.js';
 import { flat, forget, texture } from './flat.js';
 import { canvas, rand } from './paint.js';
@@ -15,6 +15,8 @@ export const DEFS = {
   ...Object.fromEntries([['freeze', '#8adfff'], ['frenzy', '#ff5a49'], ['double', '#b98af5']].map(([power, juice]) => [power, { r: 1.05, juice, hitR: 0.75, ...LONG, special: true, power }])),
   king: { r: 1.32, juice: '#f53b4c', special: true },
   bomb: { r: 1.0, juice: '#333333', special: true },
+  // Boss Rush: the bosses and what they throw
+  cub: { r: 1.2, juice: '#ffdf6b', special: true }, megaPine: { r: 1.3, juice: '#ffdf3d', special: true }, durian: { r: 1.3, juice: '#ffdf6b', special: true }, goldApple: { r: 1.1, juice: '#ffe894', special: true }, seed: { r: 0.7, juice: '#c98a4b', special: true }, flame: { r: 0.74, juice: '#ff921c', special: true },
 };
 export const FRUITS = Object.keys(DEFS).filter((k) => !DEFS[k].special);
 
@@ -23,21 +25,28 @@ const middle = (p) => { let A = 0, x = 0, y = 0; for (let i = 0; i < p.length; i
 const RARES = 9; // rare drawings kept ready at the same time
 
 export class FruitKit {
-  constructor() { this.kinds = {}; this.rares = new Map(); const one = canvas(2), x = one.getContext('2d'); x.fillStyle = WHITE; x.fillRect(0, 0, 2, 2); this.ink = flat(texture(one), INK); this.eye = new THREE.CircleGeometry(1, 16); this.eye.shared = true; }
+  constructor() { this.kinds = {}; this.rares = new Map(); this.skin = 'plain'; const one = canvas(2), x = one.getContext('2d'); x.fillStyle = WHITE; x.fillRect(0, 0, 2, 2); this.ink = flat(texture(one), INK); this.eye = new THREE.CircleGeometry(1, 16); this.eye.shared = true; }
   /** Draw every fruit once. Yields between fruits so the page stays responsive. */
   async load(onStep) { const names = Object.keys(DEFS); for (let i = 0; i < names.length; i++) { this.build(names[i]); onStep?.((i + 1) / names.length); await new Promise((r) => setTimeout(r)); } }
   build(name) {
-    const def = DEFS[name], a = ART[name], W = a.A * 2, k = def.r / a.r, geo = new THREE.PlaneGeometry(W * k, W * k); geo.shared = true;
-    this.kinds[name] = { name, def, art: a, k, geo, shape: outline(name).map(([x, y]) => [x * k, -y * k]), ...this.paint(name, null) };
+    const def = DEFS[name], a = { ...ART[name], A: ART[name].A + (def.special ? 0 : skinRoom(this.skin)) }, W = a.A * 2, k = def.r / a.r, geo = new THREE.PlaneGeometry(W * k, W * k); geo.shared = true;
+    this.kinds[name] = { name, def, art: a, k, geo, shape: outline(name).map(([x, y]) => [x * k, -y * k]) }; Object.assign(this.kinds[name], this.paint(name, null));
   }
+  /** Dress every fruit in another skin. `show(textures)` hands the new pictures to the graphics card before anybody plays. */
+  async reskin(skin, show) {
+    if (skin === this.skin) return; this.skin = skin; const old = [...this.rares.values()]; this.rares.clear();
+    for (const name of FRUITS) { if (this.skin !== skin) break; const was = this.kinds[name]; old.push(was); this.build(name); const { mat, inMat } = this.kinds[name]; show?.([mat.map, inMat?.map]); await new Promise((r) => setTimeout(r)); }
+    setTimeout(() => old.forEach((o) => this.scrap(o)), 9000);
+  }
+  scrap(o) { for (const c of o.art2d) if (c) forget(c); o.mat.dispose(); o.inMat?.dispose(); o.geo?.dispose(); }
   paint(name, rare) {
-    const a = ART[name], px = rare ? 320 : a.px || 384, W = a.A * 2, whole = frames(W, W, px, (x, s) => drawFruit(x, name, s, { rare })), inside = a.cut && frames(W, W, px, (x, s) => drawFruit(x, name, s, { rare, inside: true }), 1);
+    const { art: a, def } = this.kinds[name], px = rare ? 320 : a.px || 384, W = a.A * 2, skin = def.special ? 'plain' : this.skin, whole = frames(W, W, px, (x, s) => drawFruit(x, name, s, { rare, skin })), inside = a.cut && frames(W, W, px, (x, s) => drawFruit(x, name, s, { rare, inside: true }), 1);
     return { art2d: [whole, inside], mat: flat(texture(whole)), inMat: inside && flat(texture(inside)) };
   }
   /** Rare versions are drawn when they are first needed; the last few are kept. */
   look(name, rare) {
     const k = this.kinds[name]; if (!rare) return k; const id = name + rare; let l = this.rares.get(id); if (l) this.rares.delete(id); else l = this.paint(name, rare); this.rares.set(id, l);
-    if (this.rares.size > RARES) { const [old, o] = this.rares.entries().next().value; this.rares.delete(old); setTimeout(() => { for (const c of o.art2d) if (c) forget(c); o.mat.dispose(); o.inMat?.dispose(); }, 9000); } // by then its last pieces are long gone
+    if (this.rares.size > RARES) { const [old, o] = this.rares.entries().next().value; this.rares.delete(old); setTimeout(() => this.scrap(o), 9000); } // by then its last pieces are long gone
     return { ...k, ...l };
   }
   mesh(name, rare) { const k = this.look(name, rare), g = new THREE.Group(); g.add(new THREE.Mesh(k.geo, k.mat)); return g; }

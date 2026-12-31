@@ -12,6 +12,7 @@
 <div id="stage">
   <video id="video" playsinline muted></video>
   <div id="shade"></div>
+  <canvas id="scene"></canvas>
   <canvas id="gl"></canvas>
   <canvas id="fx"></canvas>
 </div>
@@ -23,12 +24,14 @@
   <div id="scorebox"><b id="score">0</b><em>2×</em><span id="best"></span></div>
   <div id="heat" aria-hidden="true"><canvas id="m-heat"></canvas><b>frenzy</b></div>
   <div id="meter" aria-hidden="true"><canvas id="m-crown"></canvas><canvas id="m-streak"></canvas></div>
-  <div id="king" aria-hidden="true"><b>king watermelon</b><canvas id="m-king"></canvas><p><strong id="k-left">10</strong> <span id="k-word">slices left</span></p><canvas id="k-cross"></canvas></div>
+  <div id="king" aria-hidden="true"><b id="k-name">king watermelon</b><canvas id="m-king"></canvas><p><strong id="k-left">10</strong> <span id="k-word">slices left</span></p><canvas id="k-cross"></canvas></div>
   <div id="lives"><canvas></canvas><canvas></canvas><canvas></canvas></div>
   <b id="clock">1:30</b>
+  <p id="goal"></p>
   <div id="powers"></div>
   <div id="rival"><canvas id="r-hat" hidden></canvas><em>player 2</em><b>0</b></div>
   <canvas id="m-lead" aria-hidden="true"></canvas>
+  <div id="halves"><canvas id="d-line" aria-hidden="true"></canvas><div class="l"><em></em><b>0</b><canvas hidden></canvas><i></i><small hidden>I can’t see your finger</small></div><div class="r"><em></em><b>0</b><canvas hidden></canvas><i></i><small hidden>I can’t see your finger</small></div></div>
   <button id="pause" class="round" aria-label="Pause"><canvas id="i-pause"></canvas></button>
 </div>
 <button id="gear" class="round" aria-label="Settings"><canvas id="i-gear"></canvas></button>
@@ -46,11 +49,33 @@
 </section>
 
 <section id="results">
-  <div id="receipt"><h2>Fruit Stand</h2><p id="r-mode"></p><dl><dt>Fruit sliced</dt><dd id="r-cut"></dd><dt>Best combo</dt><dd id="r-combo"></dd><dt class="classic">Critical hits</dt><dd id="r-crits" class="classic"></dd><dt>Longest streak</dt><dd id="r-streak"></dd><dt>Best crown</dt><dd id="r-crown"></dd><dt>Rare fruit</dt><dd id="r-rare" role="img"><i id="r-golden"></i><i id="r-rainbow"></i><i id="r-diamond"></i></dd></dl><p class="total">Total</p><b id="r-score">0</b><p id="r-best"></p><p id="r-title"><canvas id="r-stamp"></canvas><span></span></p></div>
+  <div id="receipt"><h2>Fruit Stand</h2><p id="r-mode"></p><dl><dt>Fruit sliced</dt><dd id="r-cut"></dd><dt>Best combo</dt><dd id="r-combo"></dd><dt class="classic">Critical hits</dt><dd id="r-crits" class="classic"></dd><dt id="r-more"></dt><dd id="r-extra"></dd><dt>Longest streak</dt><dd id="r-streak"></dd><dt>Best crown</dt><dd id="r-crown"></dd><dt>Rare fruit</dt><dd id="r-rare" role="img"><i id="r-golden"></i><i id="r-rainbow"></i><i id="r-diamond"></i></dd></dl><p class="total">Total</p><b id="r-score">0</b><p id="r-best"></p><p id="r-title"><canvas id="r-stamp"></canvas><span></span></p></div>
   <div id="photos"></div>
   <button id="again" aria-label="Play again"></button>
   <button id="tomenu" aria-label="Main menu"></button>
 </section>
+
+<button id="chip" aria-label="Your profile"><b id="c-level">level 1</b><canvas id="c-bar"></canvas><span><canvas id="c-coin"></canvas><i id="c-coins">0</i></span></button>
+<nav id="links"><button data-page="profile">profile</button><button data-page="levels">levels</button><button data-page="awards">awards</button><button data-page="shop">shop</button><button data-page="stats">stats</button></nav>
+
+<section id="page">
+  <nav id="pg-tabs"><button data-page="profile">profile</button><button data-page="levels">levels</button><button data-page="challenges">challenges</button><button data-page="awards">awards</button><button data-page="shop">shop</button><button data-page="stats">stats</button></nav>
+  <p id="pg-coins"><canvas id="pg-coin"></canvas><b>0</b></p>
+  <div id="pg-card" class="card"><div id="pg-body" tabindex="0"></div></div>
+  <button id="pg-back" class="link">Back to the menu</button>
+</section>
+
+<section id="duo">
+  <h2 id="d-title"></h2><p id="d-how"></p>
+  <div class="seat p1"><button class="who" aria-label="Change the left player’s fruit"><canvas></canvas></button><input maxlength="12" placeholder="player 1" aria-label="Left player’s name" spellcheck="false" autocomplete="off"><b></b><strong></strong><span></span><small></small></div>
+  <div class="seat p2"><button class="who" aria-label="Change the right player’s fruit"><canvas></canvas></button><input maxlength="12" placeholder="player 2" aria-label="Right player’s name" spellcheck="false" autocomplete="off"><b></b><strong></strong><span></span><small></small></div>
+  <button id="d-best"><canvas></canvas><span>1 round</span></button>
+  <button id="d-menu" class="link">Main menu</button><button id="d-who" class="link">Change players</button>
+</section>
+
+<div id="gain" hidden><b id="g-level"></b><canvas id="g-bar"></canvas><b id="g-xp"></b><span><canvas id="g-coin"></canvas><b id="g-coins"></b></span></div>
+<div id="levelup" hidden><div id="up-card" class="card"><p>level</p><b id="up-level"></b><h2 id="up-rank"></h2><div id="up-goods"></div></div></div>
+<div id="toasts" role="status"></div>
 
 <section id="battle">
   <h2 id="b-title"></h2>
@@ -66,6 +91,7 @@
 </section>
 <p id="wire" role="status" hidden><i></i><span></span></p>
 
+<div id="over"></div>
 <div id="panel" hidden>
   <div class="card" role="dialog" aria-labelledby="p-title">
     <h2 id="p-title">Settings</h2>

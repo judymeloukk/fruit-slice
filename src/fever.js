@@ -14,7 +14,7 @@ export class Fever {
   /** From three quarters, the next fruit comes sooner. */
   get rush() { return this.heat >= 0.75 && !this.on; }
 
-  charge(n) { if (this.on || this.g.duel || this.g.state !== 'play') return; const was = this.heat; this.heat = Math.min(1, this.heat + n / FULL); this.g.ui.heat(this.heat, false); for (const s of [0.5, 0.75]) if (was < s && this.heat >= s) this.g.sound.heat(s); }
+  charge(n) { if (this.on || !this.g.M.fever || this.g.state !== 'play') return; const was = this.heat; this.heat = Math.min(1, this.heat + n / FULL); this.g.ui.heat(this.heat, false); for (const s of [0.5, 0.75]) if (was < s && this.heat >= s) this.g.sound.heat(s); }
   /** Every sliced fruit comes through here: it fills the meter, or earns the bonus while the frenzy is on. */
   slice(x, y) {
     if (!this.on) { this.charge(1); return; } this.won += this.g.add(BONUS, 0);
@@ -23,11 +23,13 @@ export class Fever {
   /** Never on top of another big moment: a full meter waits for its turn. */
   tick(real, clear) {
     const { g } = this; if (!this.on) { if (this.heat >= 1 && clear) this.start(); return; }
-    this.left = Math.max(0, this.left - real); g.ui.heat(this.left / SECONDS, true); if (!this.left) { this.stop(); return; }
-    if ((this.tossIn -= real) <= 0 && this.left > 0.5) { this.tossIn = EVERY; g.launch(pick(FRUITS), 0, { free: true }); g.sound.toss(); }
+    this.left = Math.max(0, this.left - real); g.ui.heat(this.left / this.span, true); if (!this.left) { this.stop(); return; }
+    if ((this.tossIn -= real) <= 0 && this.left > 0.5) { this.tossIn = g.M.toss || EVERY; if (g.M.frenzy) this.storm(); else g.launch(pick(FRUITS), 0, { free: true }); g.sound.toss(); }
   }
-  start() {
-    const { g } = this; this.left = SECONDS; this.won = 0; this.tossIn = 0.35; g.fx.rainbow = true; g.sound.fever(); g.shake = 0.45; g.fx.flash('255,213,43', 0.55); g.fx.banner('FRUIT FRENZY!', 1.4, 'yellow', 1.5); g.photos.want(55, 'FRUIT FRENZY', 1.4);
+  /** Fruit Rush is one long frenzy: fruit from below and from both sides, rare ones too. */
+  storm() { const { g } = this, hw = g.view.hw; if (Math.random() < 0.3) { const s = pick([-1, 1]); g.spawn(pick(FRUITS), { x: s * (hw + 1.2), y: rand(-3.6, -1), vx: -s * rand(0.35, 0.85) * hw, vy: rand(6.4, 9.4), live: true, free: true }); } else g.fruit(0, undefined, { free: true, rate: 1.12 }); }
+  start(secs = SECONDS) {
+    const { g } = this; this.left = this.span = secs; if (!g.M.frenzy) g.save.round.frenzies++; this.won = 0; this.tossIn = 0.35; g.fx.rainbow = true; g.sound.fever(); g.shake = 0.45; g.fx.flash('255,213,43', 0.55); g.fx.banner('FRUIT FRENZY!', 1.4, 'yellow', 1.5); g.photos.want(55, 'FRUIT FRENZY', 1.4);
     for (const f of [...g.fruits]) if (f.kind === 'bomb') g.puff(f); else f.free = true; // nothing can go wrong while it lasts
     g.ui.heat(1, true);
   }

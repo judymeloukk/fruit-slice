@@ -27,7 +27,7 @@ export const tag = (big, small, size) => keep(`t${big}|${small}|${size}`, () => 
 });
 
 /** A choice in the menu: a loop round the fruit, its name underneath. 100 = one unit of the world. */
-export const badge = (label, foot = '') => once(`b${label}|${foot}`, () => frames(740, 740, 640, (x, s) => { lasso(x, 0, 0, 188, WHITE, 11, 4 + label.length + s * 11, 3); write(x, label, 0, 262, 118, WHITE, { seed: label.length + 1 }); if (foot) write(x, foot, 0, 340, 48, WHITE, { seed: 5 }); }));
+export const badge = (label, foot = '', px = 640) => once(`b${label}|${foot}|${px}`, () => frames(740, 740, px, (x, s) => { lasso(x, 0, 0, 188, WHITE, 11, 4 + label.length + s * 11, 3); write(x, label, 0, 262, Math.min(118, (118 * 700) / measure(x, label, 118)), WHITE, { seed: label.length + 1 }); if (foot) write(x, foot, 0, 340, 48, WHITE, { seed: 5 }); }));
 
 /* ---------- power-up fruit ---------- */
 export const halo = (kind) => once('h' + kind, () => frames(360, 360, 320, (x, s) => { const c = POWERS[kind].color; lasso(x, 0, 0, 128, c, 8, 3 + s * 7, 2.5); for (let i = 0; i < 10; i++) flick(x, 0, 0, (i / 10) * TAU + 0.2, 146, 162 + wave(i + s * 3, 2) * 7, c, 8, i + s * 5); }));

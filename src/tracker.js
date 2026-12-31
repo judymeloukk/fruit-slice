@@ -1,5 +1,6 @@
 // Camera + fingertip tracking. The hand model says where the fingers are; the follower keeps up with them in every camera frame.
 // Each hand has its own copy of the model, side by side, so a second hand does not slow the first one down.
+// With two players each copy looks at one half of the picture only: the first at the player on the left of the screen, the second at the one on the right.
 const bytes = async (id) => {
   const el = document.getElementById(id), b64 = el.textContent.trim();
   const raw = Uint8Array.fromBase64 ? Uint8Array.fromBase64(b64) : Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
@@ -14,8 +15,14 @@ export class Tracker {
   /** onTips(tips, time): tips are mirrored, 0..1 inside the camera image. */
   constructor(video, onTips) {
     this.video = video; this.onTips = onTips;
-    this.hands = [0, 1].map((slot) => ({ slot, worker: null, busy: false, holds: false, box: null, path: [], found: 0, seen: -1e9, since: 0, asked: -1e9 })); this.id = 0; this.delay = 40; this.fps = 0; this.seen = -1e9;
+    this.hands = [0, 1].map((slot) => ({ slot, worker: null, busy: false, holds: false, box: null, path: [], found: 0, seen: -1e9, since: 0, asked: -1e9 })); this.id = 0; this.delay = 40; this.fps = 0; this.seen = -1e9; this.split = false; this.faces = [null, null];
   }
+  /** Two players: 'yes', 'wait' (the second model is still loading) or 'no'. */
+  get pair() { return this.hands[1].worker ? 'yes' : this.noPair ? 'no' : 'wait'; }
+  /** One picture for everybody, or a half for each of two players. Whoever was followed is looked for again. */
+  divide(split) { if (split === this.split) return; this.split = split; for (const h of this.hands) { this.follower?.postMessage({ type: 'drop', slot: h.slot }); Object.assign(h, { holds: false, box: null, path: [], seen: -1e9 }); } this.follower?.postMessage({ type: 'nohead' }); this.faces = [null, null]; }
+  /** Which half of the camera picture a player has. The picture on screen is mirrored, so the left player is on its right. */
+  mine(slot, x) { return !this.split || (slot ? x < 0.5 : x > 0.5); }
   async openCamera() {
     this.stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 60 }, facingMode: 'user' } });
     this.video.srcObject = this.stream; await this.video.play();
@@ -23,7 +30,7 @@ export class Tracker {
   async loadModel(workerCode, { delegate = 'CPU', hands = 1, size = 320, conf = [0.4, 0.45, 0.45], follow = true, both = true } = {}) {
     this.size = size; const o = { delegate, hands, conf }; await this.loadHand(this.hands[0], workerCode, o); if (follow) this.startFollower(workerCode);
     // the game can start with one hand; the second model is ready a moment later. Without it the game goes on with one hand.
-    if (both) this.second = this.loadHand(this.hands[1], workerCode, o).catch((e) => { this.hands[1].worker = null; console.warn('one hand only: ' + e.message); });
+    this.noPair = !both; if (both) this.second = this.loadHand(this.hands[1], workerCode, o).catch((e) => { this.hands[1].worker = null; this.noPair = true; console.warn('one hand only: ' + e.message); });
   }
   async loadHand(hand, workerCode, o) {
     const [loader, wasm, model] = await Promise.all([bytes('d-loader'), bytes('d-wasm'), bytes('d-model')]), w = new Worker(URL.createObjectURL(new Blob([workerCode], { type: 'text/javascript' })));
@@ -38,12 +45,15 @@ export class Tracker {
   async loadHead(workerCode, wanted, onHead) {
     const [loader, wasm, model] = await Promise.all([bytes('d-loader'), bytes('d-wasm'), bytes('d-face')]), w = new Worker(URL.createObjectURL(new Blob([workerCode], { type: 'text/javascript' })));
     await new Promise((ok, bad) => { w.onmessage = ({ data }) => { if (data.type === 'ready') ok(); else if (data.type === 'error') bad(new Error(data.message)); }; w.onerror = (e) => bad(new Error(e.message || 'worker')); w.postMessage({ type: 'init', head: true, loader, wasm, model }, [loader, wasm, model]); });
-    w.onmessage = ({ data }) => { if (data.type !== 'head') return; this.headBusy = false; this.headMs = data.ms; if (!data.head) return; const [r, l, , m] = data.head, eyes = { x: (r.x + l.x) / 2, y: (r.y + l.y) / 2 }; this.face = data.head.map((p) => ({ x: p.x - eyes.x, y: p.y - eyes.y })); if (this.follower) this.follower.postMessage({ type: 'head', id: data.id, head: { ...eyes, bx: m.x, by: m.y } }); else this.showHead(eyes); }; this.onHead = onHead; this.headWorker = w; this.headWanted = wanted;
+    w.onmessage = ({ data }) => { if (data.type !== 'head') return; this.headBusy = false; this.headMs = data.ms; for (const slot of this.split ? [0, 1] : [0]) { // the biggest face, or the biggest one in each player's half
+      const q = data.heads.find((h) => this.mine(slot, (h[0].x + h[1].x) / 2)); if (!q) continue; const [r, l, , m] = q, eyes = { x: (r.x + l.x) / 2, y: (r.y + l.y) / 2 }; this.faces[slot] = q.map((p) => ({ x: p.x - eyes.x, y: p.y - eyes.y }));
+      if (this.follower) this.follower.postMessage({ type: 'head', slot, id: data.id, head: { ...eyes, bx: m.x, by: m.y } }); else this.showHead(eyes, slot);
+    } }; this.onHead = onHead; this.headWorker = w; this.headWanted = wanted;
   }
   /** The follower keeps the blade on the finger in every camera frame while the hand model is still thinking. */
   startFollower(workerCode) {
     const w = new Worker(URL.createObjectURL(new Blob([workerCode], { type: 'text/javascript' }))); w.postMessage({ type: 'follow' }); this.inFlight = 0;
-    w.onerror = () => { this.follower = null; }; w.onmessage = ({ data }) => { if (data.type !== 'tip') return; this.inFlight--; this.followMs = data.ms; this.hands.forEach((h) => { const at = data.at[h.slot]; if (at) { h.path.push({ id: data.id, ...at }); if (h.path.length > 14) h.path.shift(); } else h.path = []; }); this.show(data.tips, data.ts); if (data.head && this.face) this.showHead(data.head); }; this.follower = w;
+    w.onerror = () => { this.follower = null; }; w.onmessage = ({ data }) => { if (data.type !== 'tip') return; this.inFlight--; this.followMs = data.ms; this.hands.forEach((h) => { const at = data.at[h.slot]; if (at) { h.path.push({ id: data.id, ...at }); if (h.path.length > 14) h.path.shift(); } else h.path = []; }); this.show(data.tips, data.ts); data.heads.forEach((h, slot) => { if (h && this.faces[slot]) this.showHead(h, slot); }); }; this.follower = w;
   }
   start() {
     const v = this.video, wait = () => (v.requestVideoFrameCallback ? v.requestVideoFrameCallback(onFrame) : requestAnimationFrame(onFrame));
@@ -67,7 +77,7 @@ export class Tracker {
       if (!h.worker || h.busy || h.last === q.id) continue; const o = this.hands[1 - h.slot], mine = this.has(h), other = !!o.worker && this.has(o);
       const rest = !mine && (other || h.slot) && now - h.seen > 1500 ? SEARCH : mine && other ? PAIR : 0; if (now - h.asked < rest * (h.ms || 55) - 12) continue;
       const go = this.moved(h, q.now), last = h.path.at(-1); h.asked = now; h.busy = true; h.last = q.id; h.sent = q.now;
-      h.worker.postMessage({ type: 'frame', id: q.id, ts: q.now, frame: q.f, moved: go.x, near: mine && last ? last.x : other ? (o.box[0] + o.box[2] < 1 ? 1 : 0) : null, first: h.slot, cover: other && !h.holds ? this.box(o, q.now) : null });
+      h.worker.postMessage({ type: 'frame', id: q.id, ts: q.now, frame: q.f, moved: go.x, half: this.split, near: this.split ? (h.slot ? 0.25 : 0.75) : mine && last ? last.x : other ? (o.box[0] + o.box[2] < 1 ? 1 : 0) : null, first: h.slot, cover: this.split ? (h.slot ? [0.5, 0, 1, 1] : [0, 0, 0.5, 1]) : other && !h.holds ? this.box(o, q.now) : null });
     }
   }
   /** Is there a hand here? The model sees it, or lost it for a moment while the follower is still on it. */
@@ -82,7 +92,7 @@ export class Tracker {
   result(d, h) {
     if (d.type !== 'tips') { if (d.type === 'warn') console.warn(d.message); return; } h.busy = false; const now = performance.now(), hand = d.tips[0] || null, o = this.hands[1 - h.slot]; h.ms = d.ms; if (!h.slot || !this.ms) this.ms = d.ms;
     // both models on one hand (they can meet when hands cross): the one that had its hand first keeps it, the other goes looking again
-    const old = this.has(h), twin = hand && this.has(o) && same(hand.box, this.box(o, h.sent)) && (!old || h.since > o.since); h.holds = !!hand && !twin;
+    const old = this.has(h), twin = !this.split && hand && this.has(o) && same(hand.box, this.box(o, h.sent)) && (!old || h.since > o.since); h.holds = !!hand && !twin;
     if (twin) { if (h.box) this.follower?.postMessage({ type: 'drop', slot: h.slot }); h.box = null; h.path = []; h.seen = -1e9; }
     else { if (hand) { if (!old) h.since = now; h.box = hand.box; h.found = d.id; h.seen = now; } else if (!this.has(h)) h.box = null; this.pass(h, d.id, hand); }
     this.feed();
@@ -93,7 +103,7 @@ export class Tracker {
     this.show(hand ? [{ ...hand, hand: `${h.slot}.0` }] : [], h.sent);
   }
   /** The face keeps the shape the head finder last saw and moves with the followed eyes. */
-  showHead(eyes) { this.onHead(this.face.map((p) => ({ x: 1 - (eyes.x + p.x), y: eyes.y + p.y }))); }
+  showHead(eyes, slot) { this.onHead(this.faces[slot].map((p) => ({ x: 1 - (eyes.x + p.x), y: eyes.y + p.y })), slot); }
   /** Positions are mirrored here, like the picture on screen. */
   show(tips, t) { const now = performance.now(); this.delay += (now - t - this.delay) * 0.1; if (tips.length) this.seen = now; this.onTips(tips.map((q) => ({ x: 1 - q.x, y: q.y, finger: q.finger, hand: q.hand })), t); }
 }

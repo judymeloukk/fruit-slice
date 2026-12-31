@@ -14,9 +14,12 @@ const frag = `varying vec3 vC; varying float vK; varying vec2 vR; void main(){ v
  else if(vK<1.5){ float a=atan(p.y,p.x); d=length(p)-.8-.09*sin(a*5.+vR.x*9.)-.05*sin(a*3.); }
  else if(vK<2.5) d=length(p)-.72;
  else if(vK<3.5){ vec2 a=abs(p); d=pow(a.x,.6)+pow(a.y,.6)-.94; }
- else { vec2 a=vec2(max(abs(p.x)-.74,0.),p.y); d=length(a)-.2; }
+ else if(vK<4.5){ vec2 a=vec2(max(abs(p.x)-.74,0.),p.y); d=length(a)-.2; }
+ else if(vK<5.5) d=abs(length(p)-.68)-.17;
+ else { vec2 a=vec2(abs(q.x),q.y+.86)*.6; d=a.x+a.y>1.?length(a-vec2(.25,.75))-.3536:min(length(a-vec2(0.,1.)),length(a-.5*max(a.x+a.y,0.)))*sign(a.x-a.y); }
  float e=fwidth(d); float k=1.-smoothstep(-e,e*.5,d); if(k<.01) discard; gl_FragColor=vec4(vC,k); }`;
-export const DROP = 0, SMOKE = 1, SPARK = 2, STAR = 3, DASH = 4;
+export const DROP = 0, SMOKE = 1, SPARK = 2, STAR = 3, DASH = 4, RING = 5, HEART = 6;
+const SHAPES = { star: STAR, heart: HEART, ring: RING, drop: DROP };
 
 class Particles {
   constructor(scene) {
@@ -41,7 +44,7 @@ class Particles {
 /* ---------- everything together ---------- */
 export class FX {
   constructor(view, canvas2d) {
-    this.view = view; this.c = canvas2d; this.x = canvas2d.getContext('2d'); this.stains = []; this.sprays = []; this.slashes = []; this.pops = []; this.stars = []; this.rays = []; this.marks = []; this.falling = []; this.bits = []; this.shines = []; this.rainbow = false; this.flashA = 0; this.flashC = '255,255,255';
+    this.view = view; this.c = canvas2d; this.x = canvas2d.getContext('2d'); this.stains = []; this.sprays = []; this.slashes = []; this.pops = []; this.stars = []; this.rays = []; this.marks = []; this.falling = []; this.bits = []; this.shines = []; this.rainbow = false; this.blade = [WHITE]; this.juice = null; this.wears = []; this.flashA = 0; this.flashC = '255,255,255';
     this.tex = [0, 1, 2, 3, 4].map((i) => texture(splat(i))); this.dash = texture(dashes()); this.plane = new THREE.PlaneGeometry(1, 1); this.dots = new Particles(view.scene); this.layer = new THREE.Group(); view.scene.add(this.layer);
   }
   resize() { const v = this.view; this.c.width = Math.round(v.w * v.dpr); this.c.height = Math.round(v.h * v.dpr); this.dots.mat.uniforms.px.value = v.unit() * v.dpr; }
@@ -58,6 +61,7 @@ export class FX {
   splash(x, y, r, color, dx, dy, power = 1) {
     const a = Math.atan2(dy, dx); this.stain(x + dx * r * 0.2, y + dy * r * 0.2, r * rand(2.7, 3.2) * power, color, a); this.spray(x, y, r * 4.2 * power, color);
     for (let i = 0; i < 13 * power; i++) { const along = rand(-0.4, 1), sp = rand(3, 11) * power, q = a + rand(-0.6, 0.6) + (along < 0 ? Math.PI : 0); this.dots.add({ kind: i % 3 ? DROP : DASH, x: x + rand(-r, r) * 0.6, y: y + rand(-r, r) * 0.4, vx: Math.cos(q) * sp, vy: Math.sin(q) * sp + rand(0, 2.5), size: rand(0.2, 0.4) * power, color, life: rand(0.35, 0.75), drag: 1.6 }); }
+    if (this.juice?.shape) for (let i = 0; i < 9 * power; i++) { const q = rand(TAU), sp = rand(3, 9), drop = this.juice.shape === 'drop'; this.dots.add({ kind: SHAPES[this.juice.shape], x, y, vx: Math.cos(q) * sp, vy: Math.sin(q) * sp + 1.5, size: drop ? rand(0.24, 0.42) : rand(0.34, 0.62), color: pick(this.juice.colors), life: rand(0.35, 0.75), g: this.juice.shape === 'ring' ? -0.1 : 0.5, drag: 1.4 }); } // the juice effect from the shop
     for (let i = 0; i < 9 * power; i++) { const q = rand(TAU), sp = rand(3, 11); this.dots.add({ x, y, vx: Math.cos(q) * sp, vy: Math.sin(q) * sp, size: rand(0.12, 0.22), color, life: rand(0.3, 0.7), drag: 1.2 }); }
   }
   slash(x, y, dx, dy, len = 7) { this.slashes.push({ x, y, a: Math.atan2(dy, dx), len, t: 0, b: rand(-0.16, 0.16) }); }
@@ -122,7 +126,7 @@ export class FX {
     this.slashes = this.slashes.filter((s) => { s.t += real; const k = s.t / 0.17; if (k >= 1) return false; const c = P(s.x, s.y), L = s.len * u * (0.55 + 0.45 * Math.sqrt(k)), w = u * 0.17 * (1 - k) ** 0.7; x.save(); x.translate(c.x, c.y); x.rotate(-s.a); x.fillStyle = WHITE; x.beginPath(); x.moveTo(-L / 2, 0); x.quadraticCurveTo(L * s.b, -w + s.b * u * 0.6, L / 2, 0); x.quadraticCurveTo(L * s.b, w + s.b * u * 0.6, -L / 2, 0); x.fill(); x.restore(); return true; });
     this.falling = this.falling.filter((f) => this.runaway(f, real));
     this.bits = this.bits.filter((q) => { q.t += real; const k = q.t / q.life; if (k >= 1 || q.y < -7) return false; q.vy -= 15 * real; q.x += q.vx * real; q.y += q.vy * real; q.a += q.w * real; const c = P(q.x, q.y), z = q.s * u * (1 - smooth(0.75, 1, k)) * clamp(q.t / 0.08), h = (z * q.c.height * (q.c.frames || 1)) / q.c.width; x.save(); x.translate(c.x, c.y); x.rotate(q.a); still(x, q.c, boil.value, -z / 2, -h / 2, z, h); x.restore(); return true; });
-    if (this.wear) this.crown(...this.wear);
+    if (this.wear) this.crown(...this.wear); for (const w of this.wears) this.crown(...w);
     for (const b of blades) this.trail(b);
     if (this.burst) { const b = this.burst; b.t += real; const k = b.t / 0.32; if (k >= 1) this.burst = null; else { const c = P(b.x, b.y); x.save(); x.translate(c.x, c.y); x.rotate(-b.a); x.fillStyle = WHITE; for (const q of [0.45, -0.45, Math.PI - 0.45, Math.PI + 0.45]) { x.save(); x.rotate(q); const L = u * mix(1.6, 3.4, k), w = u * 0.13 * (1 - k); x.beginPath(); x.moveTo(u * 0.4, 0); x.quadraticCurveTo(L * 0.5, -w, L, 0); x.quadraticCurveTo(L * 0.5, w, u * 0.4, 0); x.fill(); x.restore(); } x.restore(); } }
     this.stars = this.stars.filter((s) => { s.t += real; if (s.t < 0) return true; const k = s.t / 0.75; if (k >= 1) return false; const e = 1 - (1 - k) ** 3, c = P(s.x + s.vx * e * 0.42, s.y + s.vy * e * 0.42), R = s.s * u * (1 - k ** 3); x.save(); x.translate(c.x, c.y); x.rotate(s.r + s.w * s.t); x.fillStyle = C.yellow; x.beginPath(); for (const [a, b] of star(0, 0, R, 5, 0.46, s.k)) x.lineTo(a, b); x.fill(); x.restore(); return true; });
@@ -140,16 +144,16 @@ export class FX {
 
   /** The pen stroke that follows the finger, and a small loop round the fingertip. */
   trail(b) {
-    const { x, view: v } = this, u = v.unit(), now = performance.now(), pts = b.pts.filter((p) => now - p.at < 210);
+    const { x, view: v } = this, u = v.unit(), now = performance.now(), bow = b.wild ? b.wild() : this.rainbow, pts = b.pts.filter((p) => now - p.at < 210);
     if (pts.length > 1) {
       const q = []; for (let i = 0; i < pts.length - 1; i++) { const p0 = pts[Math.max(0, i - 1)], p1 = pts[i], p2 = pts[i + 1], p3 = pts[Math.min(pts.length - 1, i + 2)]; for (let k = 0; k < 6; k++) { const t = k / 6, t2 = t * t, t3 = t2 * t, f = (a, b2, c, d) => 0.5 * (2 * b2 + (c - a) * t + (2 * a - 5 * b2 + 4 * c - d) * t2 + (3 * b2 - a - 3 * c + d) * t3); q.push({ x: f(p0.x, p1.x, p2.x, p3.x), y: f(p0.y, p1.y, p2.y, p3.y), k: mix(p1.at, p2.at, t), c: mix(p1.c, p2.c, t) }); } }
       const L = pts[pts.length - 1]; q.push({ x: L.x, y: L.y, k: L.at, c: L.c }); const n = q.length;
-      const side = []; for (let i = 0; i < n; i++) { const a = q[Math.max(0, i - 1)], c = q[Math.min(n - 1, i + 1)], dx = c.x - a.x, dy = c.y - a.y, l = Math.hypot(dx, dy) || 1, age = clamp((now - q[i].k) / 210), head = i / (n - 1), w = (this.rainbow ? 0.3 : 0.125) * (1 - age) ** 0.7 * smooth(0, 0.5, head) * (1 + 0.14 * Math.sin(q[i].x * 2.1 + q[i].y * 1.7)) * q[i].c; side.push([(-dy / l) * w, (dx / l) * w]); }
+      const side = []; for (let i = 0; i < n; i++) { const a = q[Math.max(0, i - 1)], c = q[Math.min(n - 1, i + 1)], dx = c.x - a.x, dy = c.y - a.y, l = Math.hypot(dx, dy) || 1, age = clamp((now - q[i].k) / 210), head = i / (n - 1), many = !bow && this.blade.length > 1, w = (bow ? 0.3 : many ? 0.2 : 0.125) * (1 - age) ** 0.7 * smooth(0, 0.5, head) * (1 + 0.14 * Math.sin(q[i].x * 2.1 + q[i].y * 1.7)) * q[i].c; side.push([(-dy / l) * w, (dx / l) * w]); }
       /** One band of the stroke, from side a to side b (-1..1). */
       const band = (a, b, c) => { x.fillStyle = c; x.beginPath(); for (let i = 0; i < n; i++) { const p = v.toPx(q[i].x + side[i][0] * a, q[i].y + side[i][1] * a); i ? x.lineTo(p.x, p.y) : x.moveTo(p.x, p.y); } for (let i = n - 1; i >= 0; i--) { const p = v.toPx(q[i].x + side[i][0] * b, q[i].y + side[i][1] * b); x.lineTo(p.x, p.y); } x.closePath(); x.fill(); };
-      if (this.rainbow) RAINBOW.forEach((c, i) => band(-1 + i / 3, -1 + (i + 1) / 3 + 0.03, c)); else { band(-1, 1, WHITE); const e = v.toPx(q[n - 1].x, q[n - 1].y); x.beginPath(); x.arc(e.x, e.y, u * 0.125 * q[n - 1].c, 0, TAU); x.fill(); }
+      const cols = bow ? RAINBOW : this.blade, m = cols.length; if (m > 1) cols.forEach((c, i) => band(-1 + (i * 2) / m, -1 + ((i + 1) * 2) / m + 0.03, c)); else { band(-1, 1, cols[0]); const e = v.toPx(q[n - 1].x, q[n - 1].y); x.beginPath(); x.arc(e.x, e.y, u * 0.125 * q[n - 1].c, 0, TAU); x.fill(); }
     }
-    if (b.tip && now - b.tip.at < 260 && !b.mouse) { const p = v.toPx(b.tip.x, b.tip.y); lasso(x, p.x, p.y, u * 0.24, WHITE, u * 0.065, 3 + boil.value * 4, u * 0.012); }
+    if (b.tip && now - b.tip.at < 260 && !b.mouse) { const p = v.toPx(b.tip.x, b.tip.y); lasso(x, p.x, p.y, u * 0.24, b.color || WHITE, u * 0.065, 3 + boil.value * 4, u * 0.012); }
   }
 }
 export function cross(x, cx, cy, s, c, w, seed = 1) { x.save(); x.translate(cx, cy); const k = s / 16; x.scale(k, k); stroke(x, [[-15, -16], [0, 1], [16, 15]], c, w / k, seed); stroke(x, [[15, -15], [-1, 0], [-16, 17]], c, w / k, seed + 5); x.restore(); }

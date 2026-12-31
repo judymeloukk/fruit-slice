@@ -24,14 +24,15 @@ async function init({ loader, wasm, model, delegate, hands, conf, head }) {
 }
 
 /* ---------- following ---------- */
-const SMALL = 240; let hands = null, head = null, pad = null;
+const SMALL = 240; let hands = null, heads = null, pad = null;
 function follow(data) {
   if (data.type === 'hand') { hands[data.slot].correct(data.id, data.hand); return; }
   if (data.type === 'drop') { hands[data.slot].reset(); return; }
-  if (data.type === 'head') { head.correct(data.id, data.head); return; }
+  if (data.type === 'nohead') { heads.forEach((h) => h.reset()); return; }
+  if (data.type === 'head') { heads[data.slot].correct(data.id, data.head); return; }
   const s = performance.now(), f = data.frame, w = SMALL, h = Math.round((SMALL * f.height) / f.width); if (!pad || pad.canvas.height !== h) pad = new OffscreenCanvas(w, h).getContext('2d', { willReadFrequently: true });
   pad.drawImage(f, 0, 0, w, h); f.close(); const planes = toPlanes(pad.getImageData(0, 0, w, h).data, w, h), at = hands.map((q) => q.push(data.id, data.ts, planes)), tips = at.flatMap((p, slot) => (p && p.x > -0.03 && p.y > -0.03 && p.x < 1.03 && p.y < 1.03 ? [{ finger: p.finger, x: p.x, y: p.y, hand: `${slot}.${hands[slot].who}` }] : []));
-  postMessage({ type: 'tip', id: data.id, ts: data.ts, tips, at, head: head.push(data.id, data.ts, planes), ms: performance.now() - s });
+  postMessage({ type: 'tip', id: data.id, ts: data.ts, tips, at, heads: heads.map((h) => h.push(data.id, data.ts, planes)), ms: performance.now() - s });
 }
 
 /* ---------- the window ---------- */
@@ -39,11 +40,12 @@ function follow(data) {
 // that finds a hand about twice as often. The window goes along with a hand it holds, so even a fast hand stays in the same place for the model.
 let sheet = null, view = null, held = null, turn = 0;
 const between = (x, a, b) => Math.min(b, Math.max(a, x));
-/** Choose the window for this picture. `moved` = how far the held hand went since the model last saw it, `near` = where a hand is likely to be, `first` = where to start looking. */
-function aim(W, H, { moved = 0, near = null, first = 0 }) {
+/** Choose the window for this picture. `moved` = how far the held hand went since the model last saw it, `near` = where a hand is likely to be, `first` = where to start looking, `half` = it can only be near there. */
+function aim(W, H, { moved = 0, near = null, first = 0, half = false }) {
   const s = H, room = W - s; if (room < 8) return { x: 0, s: W }; // a square or upright picture is used whole
   if (held) { if (view.s === W) return view; const x = view.x + moved * W; return { x: Math.round(between(x + between((held + moved) * W - (x + s / 2), -5, 5), 0, room)), s }; }
   const at = (x) => ({ x: Math.round(between(x * W - s / 2, 0, room)), s }), all = { x: 0, s: W }, mid = at(0.5), side = first ? 0 : 1;
+  if (half) return turn++ % 4 === 3 ? all : at(near);
   const spots = near === null ? [at(side), at(1 - side), mid, all] : [at(near), mid, at(near), at(near < 0.5 ? 1 : 0), at(near), all]; return spots[turn++ % spots.length];
 }
 /** The picture seen through the window. `cover`: the box of the hand another copy of the model is holding, painted over so that this one looks for a different hand. */
@@ -58,12 +60,12 @@ function describe(p, world, side) {
 }
 
 onmessage = async ({ data }) => {
-  if (data.type === 'follow') { hands = [new Follower(), new Follower()]; head = new Follower('head'); return; } if (hands) { follow(data); return; }
+  if (data.type === 'follow') { hands = [new Follower(), new Follower()]; heads = [new Follower('head'), new Follower('head')]; return; } if (hands) { follow(data); return; }
   if (data.type === 'init') { try { await init(data); } catch (e) { postMessage({ type: 'error', message: String(e?.message || e) }); } return; }
   if (face) {
-    let head = null; const s = performance.now();
-    try { lastTs = Math.max(lastTs + 1, Math.round(data.ts)); const all = face.detectForVideo(data.frame, lastTs).detections.sort((a, b) => b.boundingBox.width - a.boundingBox.width); if (all[0]) head = all[0].keypoints.slice(0, 4).map((k) => ({ x: k.x, y: k.y })); } catch (e) { postMessage({ type: 'warn', message: String(e?.message || e) }); }
-    data.frame.close(); postMessage({ type: 'head', id: data.id, head, ms: performance.now() - s }); return;
+    let heads = []; const s = performance.now();
+    try { lastTs = Math.max(lastTs + 1, Math.round(data.ts)); const all = face.detectForVideo(data.frame, lastTs).detections.sort((a, b) => b.boundingBox.width - a.boundingBox.width); heads = all.slice(0, 4).map((d) => d.keypoints.slice(0, 4).map((k) => ({ x: k.x, y: k.y }))); } catch (e) { postMessage({ type: 'warn', message: String(e?.message || e) }); }
+    data.frame.close(); postMessage({ type: 'head', id: data.id, heads, ms: performance.now() - s }); return;
   }
   if (!lm) { data.frame.close(); return; }
   const t0 = performance.now(); let tips = [];

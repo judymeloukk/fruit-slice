@@ -18,31 +18,41 @@ import { Intro } from './intro.js';
 import { Tracker } from './tracker.js';
 import { Link } from './battle-link.js';
 import { cleanCode } from './battle-rules.js';
+import { Progress } from './progress.js';
+import { Pages } from './pages.js';
+import { wearCrown } from './crowns.js';
+import { decorate } from './decor.js';
 
 const $ = (id) => document.getElementById(id), body = document.body, sound = new Sound(), view = setupScene($('gl')), kit = new FruitKit();
 const intro = new Intro($('intro')); intro.start(); if (__DEBUG__) window.__intro = intro; // it needs no fonts and no fruit, so it is there at once
-let fx, game, tracker;
+let fx, game, tracker, pages; const save = new Progress();
 const bar = { heat: new Meter($('m-heat'), 240, 34), streak: new Meter($('m-streak'), 190, 27), king: new Meter($('m-king'), 380, 34) }, lives = [...$('lives').children];
 // the camera first, then the fruit, then the effects
-const photos = new Photos(() => [[$('video'), true], [$('gl'), false], [$('fx'), false]]);
+const photos = new Photos(() => [[$('video'), true], [$('scene'), false], [$('gl'), false], [$('fx'), false]]);
 
 const ui = {
-  screen(s) { intro.stop(); body.dataset.screen = s; body.classList.toggle('duel', !!game?.duel); for (const e of document.querySelectorAll('.over')) e.remove(); tint(); },
+  screen(s) { intro.stop(); body.dataset.screen = s; body.classList.toggle('duel', game?.mode === 'battle'); body.classList.toggle('split', game?.mode === 'duo'); pages?.hush(s); for (const e of document.querySelectorAll('.over')) e.remove(); tint(); },
   /** Real buttons over the choices of a battle, so they can be clicked as well as sliced. */
-  buttons() { game.rings.forEach((R) => { if (R.button || R.gone) return; const b = (R.button = document.createElement('button')); b.className = 'over'; b.setAttribute('aria-label', R.label); b.onclick = () => { sound.unlock(); game.choose(game.rings.indexOf(R)); }; $('battle').append(b); }); placeButtons(); },
+  buttons() { game.rings.forEach((R) => { if (R.button || R.gone) return; const b = (R.button = document.createElement('button')); b.className = 'over'; b.setAttribute('aria-label', R.label); b.onclick = () => { sound.unlock(); game.choose(game.rings.indexOf(R)); }; $('over').append(b); }); placeButtons(); },
   score(n) { const e = $('score'); e.textContent = n; again(e, 'bump'); },
   /** The crown you wear (or the first one you can win) and how far it is to the next. */
   streak(k, level) { const show = `${level || 1}|${level > 0 ? 1 : Math.round(k * 10) / 10}`; bar.streak.set(k, C.yellow); if (ui.shown === show) return; const up = level > (ui.level || 0); ui.shown = show; ui.level = level; drawCrownIcon($('m-crown'), level || 1, level > 0 ? 1 : k); if (up) again($('meter'), 'up'); },
   /** The Fruit Frenzy meter: fills up, then empties while the frenzy runs. */
   heat(k, on) { const h = $('heat'); bar.heat.set(k, on ? RAINBOW[Math.floor(k * 11.99) % 6] : k >= 0.75 ? C.red : C.orange); h.classList.toggle('hot', !on && k >= 0.75); h.classList.toggle('wild', on); body.classList.toggle('wild', on); },
-  /** King Watermelon's price tag: what he still costs. */
-  king(o) { const e = $('king'), sold = o === 'sold'; body.classList.toggle('boss', !!o); e.classList.toggle('sold', sold); if (!o) return; const hp = sold ? 0 : o.hp; bar.king.set(sold ? 0 : hp / o.max, C.red); $('k-left').textContent = hp; $('k-word').textContent = hp === 1 ? 'slice left' : 'slices left'; again(e, 'hit'); },
+  /** What a boss still costs. */
+  king(o) { const e = $('king'), sold = o === 'sold'; body.classList.toggle('boss', !!o); e.classList.toggle('sold', sold); if (!o) return; const hp = sold ? 0 : o.hp; if (o.name) $('k-name').textContent = o.name; bar.king.set(sold ? 0 : hp / o.max, C.red); $('k-left').textContent = hp; $('k-word').textContent = hp === 1 ? 'slice left' : 'slices left'; again(e, 'hit'); },
   mult(m) { const b = $('scorebox'); b.querySelector('em').textContent = m + '×'; b.classList.toggle('mult', m > 1); },
   power(k, P) { let e = $('p-' + k); if (!e) { e = document.createElement('div'); e.id = 'p-' + k; e.className = 'power'; const b = document.createElement('b'), m = document.createElement('canvas'); b.textContent = P.name; e.append(powerIcon(k), b, m); $('powers').append(e); bar[k] = new Meter(m, 170, 26); } e.hidden = false; if (k === 'freeze') body.classList.add('frozen'); ui.powerLeft(k, 1); },
   powerLeft(k, left) { const e = $('p-' + k); bar[k].set(left, TIMED[k].color); if (left <= 0) { e.hidden = true; if (k === 'freeze') body.classList.remove('frozen'); } },
   powersOff() { for (const e of $('powers').children) e.hidden = true; body.classList.remove('frozen'); },
-  start(mode, best) { $('score').textContent = 0; $('best').textContent = best ? 'best ' + best : ''; $('lives').hidden = mode !== 'classic'; $('clock').hidden = mode === 'classic'; ui.clock(90); ui.lives(0); },
-  clock(s) { $('clock').textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; $('clock').classList.toggle('low', s <= 10); },
+  /** `clock`: the seconds to show first, or null for none. */
+  start(mode, best, o = { lives: 0, clock: 90, heat: false }) { $('score').textContent = 0; $('best').textContent = best ? 'best ' + best : ''; $('lives').hidden = !o.lives; $('clock').hidden = o.clock === null; $('heat').hidden = !o.heat; body.classList.toggle('both', !!o.lives && o.clock !== null); ui.clock(o.clock || 0, !o.clock); ui.lives(0); },
+  clock(s, up) { $('clock').textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; $('clock').classList.toggle('low', !up && s <= 10); },
+  /** One line at the top: the level, the boss or the challenge. */
+  goal(text, bump) { const e = $('goal'); if (e.textContent !== text) e.textContent = text; if (bump) again(e, 'bump'); },
+  gain(r) { pages.gain(r); },
+  card() { return pages.card(); },
+  page(name) { pages.open(name); },
   lives(lost) { lives.forEach((e, i) => { if (e.className !== (i < lost ? 'lost' : 'left')) { e.className = i < lost ? 'lost' : 'left'; life(e, i, i < lost); } }); },
   playing(v) { $('pause').style.visibility = v ? '' : 'hidden'; },
   pause(v) { panel(v, true); },
@@ -53,15 +63,22 @@ function again(e, name) { e.classList.remove(name); void e.offsetWidth; e.classL
 /** How strong the tint over the camera has to be for white writing to read: nothing much in a dark room, more in a bright one. */
 const eye = document.createElement('canvas').getContext('2d', { willReadFrequently: true }); eye.canvas.width = 32; eye.canvas.height = 18;
 function tint() { const v = $('video'); if (!v.videoWidth) return; eye.drawImage(v, 0, 0, 32, 18); const d = eye.getImageData(0, 0, 32, 18).data, l = []; for (let i = 0; i < d.length; i += 4) l.push(d[i] * 0.3 + d[i + 1] * 0.59 + d[i + 2] * 0.11); const b = l.sort((a, q) => a - q)[Math.floor(l.length * 0.8)]; body.style.setProperty('--tint', clamp((b - 140) / Math.max(1, b - 20), 0.14, 0.45).toFixed(2)); }
-function panel(open, inGame) { $('panel').hidden = !open; const duel = inGame && game.duel; $('p-title').textContent = duel ? 'The match goes on!' : inGame ? 'Paused' : 'Settings'; $('p-resume').textContent = duel ? 'Keep slicing' : inGame ? 'Resume' : 'Done'; $('p-menu').hidden = !inGame; $('p-menu').textContent = duel ? 'Leave room' : 'Main menu'; if (open) $('p-resume').focus(); }
+function panel(open, inGame) { $('panel').hidden = !open; const duel = inGame && game.mode === 'battle'; $('p-title').textContent = duel ? 'The match goes on!' : inGame ? 'Paused' : 'Settings'; $('p-resume').textContent = duel ? 'Keep slicing' : inGame ? 'Resume' : 'Done'; $('p-menu').hidden = !inGame; $('p-menu').textContent = duel ? 'Leave room' : 'Main menu'; if (open) $('p-resume').focus(); }
 const closePanel = () => { if (game?.paused) game.setPaused(false); else panel(false); };
 
 icons(); backdrops(); lump($('go'), 3); lump($('p-resume'), 5); rough($('outside'), { amp: 9, seed: 2 }); rough(document.querySelector('#panel .card'), { amp: 9, seed: 7 }); rough($('receipt'), { amp: 7, seed: 4, teeth: 13 });
 
-function resize() { view.resize(innerWidth, innerHeight); fx?.resize(); }
+function resize() { view.resize(innerWidth, innerHeight); fx?.resize(); scenery(); }
+/** The camera frame and the background from the shop. */
+function scenery() { const c = $('scene'), back = save.worn('back').id, frame = save.worn('frame').id; const bare = back === 'none' && frame === 'none'; body.classList.toggle('dressed', !bare); if (bare) { c.width = c.height = 1; return; } decorate(c, innerWidth, innerHeight, back, frame, Math.min(1.5, devicePixelRatio || 1)); }
+/** Put on something from the shop. */
+function dress(slot, g) {
+  if (slot === 'blade') fx.blade = g.colors; else if (slot === 'crown') { wearCrown(g); ui.shown = null; } else if (slot === 'juice') fx.juice = g.shape ? g : null; else if (slot === 'skin') kit.reskin(g.id, (all) => all.forEach((t) => t && view.renderer.initTexture(t)));
+  else if (slot === 'paper') g.colors.forEach((c, i) => $('receipt').style.setProperty(['--paper', '--pen', '--mark'][i], c)); else scenery();
+}
 addEventListener('resize', () => { const hw = view.hw; resize(); if (game && hw !== view.hw) { game.layout(); placeButtons(); } });
 /** The two choices on the results can be sliced or clicked: real buttons lie exactly over their stickers. */
-function placeButtons() { const list = game.state === 'results' ? ['again', 'tomenu'].map((id, i) => [$(id), game.rings[i]]) : game.state === 'battle' ? game.rings.filter((R) => R.button).map((R) => [R.button, R]) : []; list.forEach(([e, R]) => { const p = view.toPx(R.x, R.y), d = R.d * view.unit(); Object.assign(e.style, { left: p.x - d / 2 + 'px', top: p.y - d / 2 + 'px', width: d + 'px', height: d + 'px' }); }); }
+function placeButtons() { const list = game.state === 'results' ? ['again', 'tomenu'].map((id, i) => [$(id), game.rings[i]]) : ['battle', 'duo', 'menu'].includes(game.state) ? game.rings.filter((R) => R.button).map((R) => [R.button, R]) : []; list.forEach(([e, R]) => { const p = view.toPx(R.x, R.y), d = R.d * view.unit(); Object.assign(e.style, { left: p.x - d / 2 + 'px', top: p.y - d / 2 + 'px', width: d + 'px', height: d + 'px' }); }); }
 
 /* camera image -> world, matching object-fit: cover */
 function toWorld(t) { const v = $('video'), s = Math.max(view.w / v.videoWidth, view.h / v.videoHeight), p = view.toWorld((t.x - 0.5) * v.videoWidth * s + view.w / 2, (t.y - 0.5) * v.videoHeight * s + view.h / 2); return { x: p.x, y: p.y, finger: t.finger, hand: t.hand }; }
@@ -75,18 +92,18 @@ function crownSpot(q) {
 let last = 0;
 function frame(t) {
   requestAnimationFrame(frame); if (t - last < 12) return; // on 120/144 Hz screens leave room for hand tracking
-  const real = Math.min(0.05, (t - last) / 1000 || 0); last = t; if (!game) return;
+  const real = Math.min(0.05, (t - last) / 1000 || 0); last = t; if (!game) return; if (tracker.split !== (game.mode === 'duo')) tracker.divide(game.mode === 'duo');
   photos.live = !game.duel && ['play', 'over', 'bomb'].includes(game.state); game.update(real); $('stage').style.transform = game.zoom.k > 0.002 || game.shake > 0.004 ? game.stage() : ''; view.renderer.render(view.scene, view.camera); fx.draw(game.paused ? 0 : real, game.blades); if (photos.live && !game.paused) photos.tick(real); hint();
 }
 function hint() {
   const s = game.state, gone = performance.now() - (tracker?.seen ?? 0) > 1800; let m = '';
-  if (s === 'menu') m = gone ? 'Hold a finger up to the camera' : 'Slice a fruit to choose'; else if (s === 'battle') m = gone && game.rings.length ? 'Hold a finger up to the camera' : ''; else if (s === 'play' && gone) m = 'I can’t see your finger';
+  if (s === 'menu') m = gone ? 'Hold a finger up to the camera' : 'Slice a fruit to choose'; else if (s === 'battle') m = gone && game.rings.length ? 'Hold a finger up to the camera' : ''; else if (game.mode === 'duo') { game.duo.ui.lost(performance.now(), s === 'play'); if (s === 'duo' && game.duo.view === 'setup') m = { wait: 'Getting ready to follow the second player…', no: 'This computer can only follow one hand, so two players won’t work here' }[tracker?.pair] || (game.duo.seen.some((t) => performance.now() - t > 1800) ? 'Each player: hold one finger up on your own side' : ''); } else if (s === 'play' && gone) m = 'I can’t see your finger';
   const e = $('hint'); if (m && e.textContent !== m) e.textContent = m; e.classList.toggle('show', !!m && !game.paused);
 }
 
 const ready = (async () => {
   resize(); await document.fonts.load('40px "Slice Hand"', 'fruit 0123×+!'); logo($('i-logo'));
-  requestAnimationFrame(frame); await kit.load(); fx = new FX(view, $('fx')); game = new Game(view, kit, fx, sound, ui, photos); ui.streak(0, 0); resize(); prepare().catch((e) => console.warn(e)); if (__DEBUG__) window.__enter = enter, window.__fs = { game, fx, kit, view, sound, get tracker() { return tracker; } };
+  requestAnimationFrame(frame); wearCrown(save.worn('crown')); kit.skin = save.worn('skin').id; await kit.load(); fx = new FX(view, $('fx')); const g = new Game(view, kit, fx, sound, ui, photos, save); pages = new Pages(g, save, { sound, close: () => g.menu() }); game = g; save.onWear = dress; for (const slot of ['blade', 'juice', 'paper']) dress(slot, save.worn(slot)); ui.streak(0, 0); resize(); prepare().catch((e) => console.warn(e)); if (__DEBUG__) window.__enter = enter, window.__fs = { game, fx, kit, view, sound, save, pages, get tracker() { return tracker; } };
 })();
 
 /** Before the first round: draw every sticker, and show every fruit (whole, cut, and in its rare skins) far too small to see. That makes the graphics card do its slow first-time work now instead of in the middle of a slice. */
@@ -122,7 +139,7 @@ $('go').onclick = async () => {
   try {
     if (!tracker.stream) { say('Allow the camera in the browser’s message.'); await tracker.openCamera(); } $('video').classList.add('live'); setTimeout(tint, 1500);
 say('Getting ready to follow your hands…'); await (model ||= loadModel()); await ready; tracker.start(); game.menu(); enter(); setTimeout(() => photos.snap(), 500); // the first picture is slow to take, so take it here and throw it away
-    if (!tracker.headAsked) { tracker.headAsked = true; tracker.loadHead(workerCode, () => game.needsHead, (q) => game.face(crownSpot(q))).catch((e) => console.warn('no crown on the head: ' + e.message)); }
+    if (!tracker.headAsked) { tracker.headAsked = true; tracker.loadHead(workerCode, () => game.needsHead, (q, slot) => game.face(crownSpot(q), slot)).catch((e) => console.warn('no crown on the head: ' + e.message)); }
   } catch (e) {
     console.error(e); if (tracker.stream && !tracker.delegate) model = null; say(problems[e.name] || (tracker?.stream ? 'Hand tracking didn’t start on this computer. Try opening the game in Chrome or Edge.' : 'The camera didn’t start. Try again, or open the game in another browser.')); $('go').disabled = false; $('go').textContent = 'Try again';
   }
@@ -130,7 +147,7 @@ say('Getting ready to follow your hands…'); await (model ||= loadModel()); awa
 
 /* only the fingers cut. The mouse blade exists in the test build alone. */
 if (__DEBUG__) { let down = false; const at = (e, d) => { if (!game || game.state === 'idle') return; const p = view.toWorld(e.clientX, e.clientY); game.mouse(p.x, p.y, d); };
-addEventListener('pointerdown', (e) => { if (e.target.closest('button,#panel,#start')) return; down = true; at(e, true); });
+addEventListener('pointerdown', (e) => { if (e.target.closest('button,input,#panel,#start,#page')) return; down = true; at(e, true); });
 addEventListener('pointermove', (e) => { if (down) for (const q of e.getCoalescedEvents?.() || [e]) at(q, true); });
 for (const n of ['pointerup', 'pointercancel']) addEventListener(n, (e) => { if (down) at(e, false); down = false; }); }
 
@@ -139,7 +156,7 @@ $('tomenu').onclick = () => { sound.unlock(); game.choose(1); };
 $('gear').onclick = () => { sound.unlock(); panel(true, false); };
 $('pause').onclick = () => game.setPaused(true);
 $('p-resume').onclick = closePanel;
-$('p-menu').onclick = () => { if (game.duel) { game.battle.leave(); return; } game.setPaused(false); game.menu(); };
+$('p-menu').onclick = () => { if (game.mode === 'battle') { game.battle.leave(); return; } game.setPaused(false); game.menu(); };
 $('sound').checked = sound.on; check(sound.on); $('sound').onchange = (e) => { sound.unlock(); check(e.target.checked); sound.setOn(e.target.checked); if (e.target.checked) sound.go(); };
-addEventListener('keydown', (e) => { if (e.target.id === 'b-input') return; if (e.key !== 'Escape' && e.key !== 'p') return; if (!$('panel').hidden) closePanel(); else game?.setPaused(true); });
-document.addEventListener('visibilitychange', () => { if (document.hidden && !game?.duel) game?.setPaused(true); });
+addEventListener('keydown', (e) => { if (e.target.matches?.('input:not([type=checkbox])')) return; if (e.key !== 'Escape' && e.key !== 'p') return; if (!$('panel').hidden) closePanel(); else game?.setPaused(true); });
+document.addEventListener('visibilitychange', () => { if (document.hidden && game?.mode !== 'battle') game?.setPaused(true); });

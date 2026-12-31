@@ -8,7 +8,7 @@
     "build": "node build.mjs",
     "build:web": "node build.mjs --web",
     "battle": "node server/dev.mjs 8787 public",
-    "test": "node test/rooms.mjs"
+    "test": "node test/rooms.mjs && node test/progress.mjs"
   },
   "dependencies": {
     "@mediapipe/tasks-vision": "1.5.0",

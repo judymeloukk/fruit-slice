@@ -11,7 +11,7 @@ const again = (e, name) => { e.classList.remove(name); void e.offsetWidth; e.cla
 
 export class BattleUi {
   constructor(battle) {
-    this.b = battle; this.typed = ''; this.wants = false; this.count = 0; const seats = document.querySelectorAll('.seat');
+    this.b = battle; this.typed = ''; this.wants = false; this.count = 0; const seats = document.querySelectorAll('#battle .seat');
     this.seat = [...seats].map((e, i) => { rough(e, { amp: 8, seed: 5 + i }); return { e, face: e.querySelector('canvas'), you: e.querySelector('em'), points: e.querySelector('strong'), state: e.querySelector('span'), more: e.querySelector('small') }; }); this.seat.forEach((s, i) => this.face(i));
     rough($('b-room'), { amp: 9, seed: 3 }); rough($('b-type'), { amp: 9, seed: 8 }); lump($('b-share'), 4); lump($('b-join'), 6);
     $('b-share').onclick = $('b-more').onclick = () => this.share(); $('b-leave').onclick = () => (this.view === 'type' ? this.b.open() : this.b.leave());
