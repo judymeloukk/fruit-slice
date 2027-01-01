@@ -13,7 +13,7 @@ export class Intro {
   stop() { this.on = false; this.pic.clear(); this.drops = []; this.halves = []; this.c.width = this.c.height = 1; }
   size() {
     const W = innerWidth, H = innerHeight, k = Math.min(devicePixelRatio || 1, 2); Object.assign(this, { W, H, k }); this.c.width = W * k; this.c.height = H * k; this.pic.clear();
-    const u = Math.min(H * 0.212, W * 0.16) / 130; this.u = u; const gap = 107 * u, wide = [0, 1, 2, 3, 4].map((i) => (i - 2) * gap); this.at = NAME.map((l, i) => ({ l, x: W / 2 + wide[i % 5] + (i < 5 ? -0.12 : 0.12) * gap, y: H * 0.035 + (i < 5 ? 82 : 232) * u, a: wave(i * 1.9, 4) * 0.08 })); this.cut = { x: W / 2, y: H * 0.035 + 157 * u, a: -0.14 };
+    const u = Math.min(H * 0.212, W * 0.16) / 130, top = W < H * 0.8 ? 78 : H * 0.035; this.u = u; const gap = 107 * u, wide = [0, 1, 2, 3, 4].map((i) => (i - 2) * gap); this.at = NAME.map((l, i) => ({ l, x: W / 2 + wide[i % 5] + (i < 5 ? -0.12 : 0.12) * gap, y: top + (i < 5 ? 82 : 232) * u, a: wave(i * 1.9, 4) * 0.08 })); this.cut = { x: W / 2, y: top + 157 * u, a: -0.14 };
     const r = clamp(H * 0.088, 40, 96), n = Math.ceil(W / (r * 1.5)) + 1; this.r = r; this.crowd = Array.from({ length: n }, (_, i) => ({ name: this.names[(i * 7 + 2) % this.names.length], x: (i + 0.1) * (W / (n - 1.2)) - r * 0.2, y: H - r * (0.34 + hash(i) * 0.2), s: hash(i + 9) * 6, k: 0.92 + hash(i + 3) * 0.25, up: 0 }));
   }
   /** A fruit, whole or open, as a flip book. */

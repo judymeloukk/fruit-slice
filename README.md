@@ -2,7 +2,7 @@
 
 A fruit slicing game you play with your own hands. Your camera fills the screen, and the finger you raise is the blade. Both hands work at the same time. Nine ways to play: alone, two players at one laptop, or against a friend over the internet.
 
-**[Play it now in your browser](https://fruit-slice-seven.vercel.app)** (on a computer with a camera), or download it and play without internet.
+**[Play it now in your browser](https://fruit-slice-seven.vercel.app)** (best on a computer with a camera; on a phone, turn it sideways), or download it and play without internet.
 
 ![The start screen](pictures/start.png)
 
@@ -74,7 +74,10 @@ The hand tracking runs on your own computer. No picture is sent or saved anywher
 
 ## If something does not work
 
-- **The camera does not open**: close other programs that use it (Zoom, Discord), then try again.
+- **The camera does not open**: close other programs that use it (Zoom, Discord), then try again. If you opened the link inside another app (Instagram, TikTok, Facebook), open it in Chrome or Safari instead.
+- **The camera stutters**: the game notices a slow computer and gives it less to do. Closing other tabs and programs helps, and so does plugging in the charger.
+- **The camera stops in the middle of a round**: the game pauses and starts it again by itself.
+- **On an iPhone** the hand tracking needs iOS 17 or newer.
 - **The game does not see your hands**: turn on more light, and keep your hands inside the picture.
 - **With two players, one finger is not seen**: sit so that each of you is well inside your own half of the picture.
 - **The online battle does not connect**: some school and office networks block it. Try another network.
@@ -99,6 +102,7 @@ npm test             # the online rooms (joining, cheating, lost lines), and lev
 | `src/duo.js`, `src/duo-ui.js` | two players at one laptop |
 | `src/progress.js`, `src/challenges.js`, `src/goods.js`, `src/pages.js` | what is saved (levels, coins, achievements, statistics), the daily challenges, the shop, and their pages |
 | `src/worker.js`, `src/finger.js`, `src/follow.js`, `src/tracker.js` | finding the hands and following the fingertips |
+| `src/pace.js` | how much work a slow computer or a phone gets |
 | `src/battle.js`, `src/battle-link.js`, `src/battle-ui.js` | Online Battle inside the game: the match, the line to the server, the screens |
 | `src/battle-rules.js` | the match plan and the points, used by the game and by the server |
 | `server`, `api/battle.js` | the battle server, and its entry point on Vercel |

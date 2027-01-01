@@ -1,4 +1,5 @@
 // Fruit Battle inside the game: from "create room" to "you win". The rules are in battle-rules.js, the line in battle-link.js, the page in battle-ui.js.
+import { UPRIGHT } from './view.js';
 import { FRUITS } from './fruits.js';
 import { DASH, DROP, SMOKE, STAR, pick, rand } from './fx.js';
 import { TAU, clamp, mix } from './paint.js';
@@ -22,9 +23,12 @@ export class Battle {
   stage(view) { const { g } = this; g.reset(); g.mode = 'battle'; g.state = 'battle'; g.ui.playing(false); this.view = view; g.ui.screen('battle'); this.ui.show(view); }
   /** Choices to slice or click. */
   choices(...list) { const { g } = this; for (const [label, fruit, at, y, size, act, stay] of list) g.ring(label, fruit, at, y, size, act, 0.7, size > 0.84 ? 'slice or click' : '', stay); g.ui.buttons(); }
+  /** A phone held upright: everything in one column. */
+  get tall() { return this.g.view.hw < UPRIGHT; }
   open() {
-    this.won = false; this.over = null; this.room = null; const d = (hw) => Math.min(4.6, hw * 0.52); this.stage('door');
-    this.choices(['create room', 'watermelon', (hw) => -d(hw), -0.75, 0.86, () => this.create()], ['join room', 'orange', d, -0.75, 0.86, () => this.type()], ['menu', 'lime', () => 0, -3.2, 0.5, () => this.g.menu()]);
+    const { g } = this; this.won = false; this.over = null; this.room = null; const d = (hw) => Math.min(4.6, hw * 0.52); this.stage('door'); g.upright = this.tall;
+    if (this.tall) this.choices(['create room', 'watermelon', () => 0, 1.5, 0.5, () => this.create()], ['join room', 'orange', () => 0, -1.2, 0.5, () => this.type()], ['menu', 'lime', () => 0, -3.6, 0.3, () => this.g.menu()]);
+    else this.choices(['create room', 'watermelon', (hw) => -d(hw), -0.75, 0.86, () => this.create()], ['join room', 'orange', d, -0.75, 0.86, () => this.type()], ['menu', 'lime', () => 0, -3.2, 0.5, () => this.g.menu()]);
   }
   create() { this.stage('wait'); this.link.make(); }
   type(code = '') { this.stage('type'); this.ui.ask(code); }
@@ -33,7 +37,7 @@ export class Battle {
   resume(last) { this.quiet = true; this.stage('wait'); this.ui.busy('Going back into your room…'); this.link.rejoin(last); }
   leave() { this.link.leave(); this.g.ui.pause(false); this.open(); }
   /** Both are here: slice the fruit in the middle when you are ready. */
-  ready() { this.stage('versus'); this.choices(['ready!', 'pineapple', () => 0, -2.3, 0.8, () => this.link.say({ k: 'ready' }), true]); this.ui.seats(); }
+  ready() { this.stage('versus'); this.choices(['ready!', 'pineapple', () => 0, this.tall ? -2.8 : -2.3, this.tall ? 0.55 : 0.8, () => this.link.say({ k: 'ready' }), true]); this.ui.seats(); }
 
   /* ---------- what the server says ---------- */
   on_line() { this.ui.line(); }
@@ -109,7 +113,7 @@ export class Battle {
       g.worn = RECORD; g.wornT = 0; g.sound.crown(RECORD); g.sound.kingFalls(); g.shake = 0.9; g.fx.flash('255,213,43', 0.6); const party = (n) => { if (g.state !== 'battle' || this.view !== 'end' || this.over !== m) return; g.fx.explode(rand(-0.7, 0.7) * hw, rand(0, 3.5), confetti(), 16); for (let i = 0; i < 24; i++) { const a = rand(TAU), s = rand(3, 12), x = rand(-hw, hw); g.fx.dots.add({ kind: STAR, x, y: rand(0, 4), vx: Math.cos(a) * s, vy: Math.sin(a) * s, size: rand(0.3, 0.8), color: pick(RAINBOW), life: rand(0.5, 1.1), g: 0.6 }); } if (n > 6) for (let i = 0; i < 7; i++) g.fx.ray(0, 3.4, pick(['255,213,43', '255,255,255', '255,146,28']), 0.5); if (n) g.after(0.55, () => party(n - 1)); }; party(9); }
     else if (tie) { g.sound.combo(6); g.fx.explode(0, 1, confetti(), 26); }
     else { g.sound.uncrown(); const drip = (n) => { if (this.view !== 'end' || this.over !== m) return; for (let i = 0; i < 5; i++) g.fx.dots.add({ kind: DROP, x: rand(-hw, hw), y: 5.4, vx: 0, vy: rand(-9, -5), size: rand(0.16, 0.34), color: pick(['#8adfff', '#5cc6f2', '#bfeeff']), life: 1.6, g: 0.7 }); if (n) g.after(0.07, () => drip(n - 1)); }; drip(46); }
-    const last = m.why === 'left'; this.g.after(1.3, () => { if (this.over !== m || this.view !== 'end') return; this.choices(last ? ['new match', 'watermelon', () => 0, -1.25, 0.76, () => { this.over = null; this.stage('wait'); this.ui.code(this.link.seat?.code); if (this.room?.seats.every(Boolean)) this.ready(); }] : ['rematch', 'watermelon', () => 0, -1.25, 0.76, () => { this.link.say({ k: 'ready' }); this.ui.wants = true; this.ui.seats(); }, true]); });
+    const last = m.why === 'left'; this.g.after(1.3, () => { if (this.over !== m || this.view !== 'end') return; this.choices(last ? ['new match', 'watermelon', () => 0, this.tall ? -2.3 : -1.25, this.tall ? 0.55 : 0.76, () => { this.over = null; this.stage('wait'); this.ui.code(this.link.seat?.code); if (this.room?.seats.every(Boolean)) this.ready(); }] : ['rematch', 'watermelon', () => 0, this.tall ? -2.3 : -1.25, this.tall ? 0.55 : 0.76, () => { this.link.say({ k: 'ready' }); this.ui.wants = true; this.ui.seats(); }, true]); });
   }
   /** The match goes into the player's own figures. */
   /** The match counts for experience, coins and the statistics. */

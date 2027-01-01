@@ -1,6 +1,8 @@
 // Renderer and the flat "world": 10 units tall, centred on the screen. Nothing is lit; every colour comes out exactly as drawn.
 import * as THREE from 'three';
 export const WORLD_H = 10;
+/** Half the width of the world under which the screen counts as upright: a phone that is not turned sideways (4:5 in style.css). */
+export const UPRIGHT = 4;
 THREE.ColorManagement.enabled = false;
 
 export function setupScene(canvas) {

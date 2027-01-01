@@ -9,37 +9,62 @@ const bytes = async (id) => {
 
 // How often a model starts, compared with how long one picture takes it. The follower does the fast part, so the models leave the rest of the computer some room:
 const SEARCH = 1.9, PAIR = 1.4; // looking for a hand that is not there, and two hands up at once
+const HEAD = [350, 500, 900]; // ms between two looks for the head, for each pace
 const PAD = 0.03; // room around a hand when it is painted over
+const KEEP = 14, REMEMBER = 1400; // pictures a hand's path goes back: at least so many, and as long (ms) as a slow device needs for one answer
+/** What to ask of the camera, for each pace (see pace.js). */
+const CAMERA = [[1280, 720, 60], [1280, 720, 30], [640, 360, 30]];
+const HUNG = { picture: 1500, follower: 2500, model: 12000, camera: 3000 }; // ms without any answer before something is started again
+const TRIES = 4, sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 
 export class Tracker {
-  /** onTips(tips, time): tips are mirrored, 0..1 inside the camera image. */
+  /** onTips(tips, time): tips are mirrored, 0..1 inside the camera image. `lite`: how little this device can do, see pace.js. */
   constructor(video, onTips) {
-    this.video = video; this.onTips = onTips;
-    this.hands = [0, 1].map((slot) => ({ slot, worker: null, busy: false, holds: false, box: null, path: [], found: 0, seen: -1e9, since: 0, asked: -1e9 })); this.id = 0; this.delay = 40; this.fps = 0; this.seen = -1e9; this.split = false; this.faces = [null, null];
+    this.video = video; this.onTips = onTips; this.lite = 0; this.tries = 0; this.skipped = 0; this.trouble = null;
+    this.hands = [0, 1].map((slot) => ({ slot, worker: null, busy: false, holds: false, box: null, path: [], found: 0, seen: -1e9, since: 0, asked: -1e9, bad: 0, again: 0 })); this.id = 0; this.delay = 40; this.fps = 0; this.seen = -1e9; this.split = false; this.faces = [null, null];
   }
   /** Two players: 'yes', 'wait' (the second model is still loading) or 'no'. */
   get pair() { return this.hands[1].worker ? 'yes' : this.noPair ? 'no' : 'wait'; }
+  /** The second hand model. A very weak device only loads it when two players need it. */
+  addSecond() { return (this.second ||= this.loadHand(this.hands[1]).catch((e) => { this.hands[1].worker = null; this.noPair = true; console.warn('one hand only: ' + e.message); }).finally(() => this.onLoad?.())); }
   /** One picture for everybody, or a half for each of two players. Whoever was followed is looked for again. */
-  divide(split) { if (split === this.split) return; this.split = split; for (const h of this.hands) { this.follower?.postMessage({ type: 'drop', slot: h.slot }); Object.assign(h, { holds: false, box: null, path: [], seen: -1e9 }); } this.follower?.postMessage({ type: 'nohead' }); this.faces = [null, null]; }
+  divide(split) { if (split === this.split) return; this.split = split; if (split && this.worker && !this.noPair) { this.onLoad?.(); this.addSecond(); } for (const h of this.hands) { this.follower?.postMessage({ type: 'drop', slot: h.slot }); Object.assign(h, { holds: false, box: null, path: [], seen: -1e9 }); } this.follower?.postMessage({ type: 'nohead' }); this.faces = [null, null]; }
   /** Which half of the camera picture a player has. The picture on screen is mirrored, so the left player is on its right. */
   mine(slot, x) { return !this.split || (slot ? x < 0.5 : x > 0.5); }
+  get wanted() { const [w, h, fps] = CAMERA[this.lite]; return { width: { ideal: w }, height: { ideal: h }, frameRate: { ideal: fps } }; }
   async openCamera() {
-    this.stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 60 }, facingMode: 'user' } });
-    this.video.srcObject = this.stream; await this.video.play();
+    const v = this.video; this.stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { ...this.wanted, facingMode: 'user' } });
+    this.stream.getVideoTracks()[0].onended = () => { if (this.on) this.reopen(); }; v.srcObject = this.stream; v.classList.add('live');
+    // some phones never say that the video plays, so go by the picture itself
+    for (const end = performance.now() + 10000, go = () => v.play()?.catch(() => {}); ;) { if (v.paused) go(); await sleep(60); if (v.readyState > 1 && v.videoWidth) break; if (performance.now() > end) { this.closeCamera(); throw Object.assign(new Error('no picture'), { name: 'NoPicture' }); } }
   }
+  closeCamera() { for (const t of this.stream?.getTracks() || []) { t.onended = null; t.stop(); } this.stream = null; }
+  /** The camera stopped in the middle of the game: another app took it, the phone slept, a cable came loose. */
+  async reopen() {
+    if (this.reopening) return; this.reopening = true; this.trouble = ++this.tries > TRIES ? 'lost' : 'again'; console.warn(`camera stopped, try ${this.tries}`);
+    if (this.tries <= TRIES) { this.closeCamera(); try { await this.openCamera(); } catch (e) { console.warn('camera: ' + e.name); } } this.fresh = performance.now(); this.reopening = false;
+  }
+  /** Another pace: less work from now on, or more again. The camera itself is set again only when no round is running, because that can stop the picture for a moment. */
+  ease(level) { this.lite = level; this.recamera = true; if (level < 2 && this.worker && !this.noPair) this.addSecond(); }
+  async resetCamera() { this.recamera = false; this.fresh = performance.now(); try { await this.stream?.getVideoTracks()[0].applyConstraints(this.wanted); } catch { /* it stays as it is */ } this.fresh = performance.now(); }
   async loadModel(workerCode, { delegate = 'CPU', hands = 1, size = 320, conf = [0.4, 0.45, 0.45], follow = true, both = true } = {}) {
-    this.size = size; const o = { delegate, hands, conf }; await this.loadHand(this.hands[0], workerCode, o); if (follow) this.startFollower(workerCode);
+    this.size = size; this.code = workerCode; this.options = { delegate, hands, conf }; this.noPair = !both; await this.loadHand(this.hands[0]); if (follow) this.startFollower();
     // the game can start with one hand; the second model is ready a moment later. Without it the game goes on with one hand.
-    this.noPair = !both; if (both) this.second = this.loadHand(this.hands[1], workerCode, o).catch((e) => { this.hands[1].worker = null; this.noPair = true; console.warn('one hand only: ' + e.message); });
+    if (both && (!this.lite || this.split)) this.addSecond();
   }
-  async loadHand(hand, workerCode, o) {
-    const [loader, wasm, model] = await Promise.all([bytes('d-loader'), bytes('d-wasm'), bytes('d-model')]), w = new Worker(URL.createObjectURL(new Blob([workerCode], { type: 'text/javascript' })));
+  async loadHand(hand) {
+    const [loader, wasm, model] = await Promise.all([bytes('d-loader'), bytes('d-wasm'), bytes('d-model')]), w = new Worker(URL.createObjectURL(new Blob([this.code], { type: 'text/javascript' })));
     await new Promise((ok, bad) => {
-      w.onmessage = ({ data }) => { if (data.type === 'ready') { this.delegate = data.delegate; ok(); } else if (data.type === 'error') bad(new Error(data.message)); };
+      w.onmessage = ({ data }) => { if (data.type === 'ready') { this.delegate = data.delegate; if (!hand.slot && !hand.again) this.onSpeed?.(data.speed); ok(); } else if (data.type === 'error') bad(new Error(data.message)); };
       w.onerror = (e) => bad(new Error(e.message || 'worker'));
-      w.postMessage({ type: 'init', loader, wasm, model, ...o }, [loader, wasm, model]);
+      w.postMessage({ type: 'init', loader, wasm, model, ...this.options }, [loader, wasm, model]);
     });
     w.onmessage = ({ data }) => this.result(data, hand); hand.worker = w; if (!hand.slot) this.worker = w;
+  }
+  /** A model that stopped answering, or only gives errors, is loaded once more. */
+  async reload(hand) {
+    if (hand.again > 1) return; hand.again++; console.warn(`hand model ${hand.slot} starts again`); hand.worker.terminate(); hand.worker = null; Object.assign(hand, { busy: false, holds: false, box: null, path: [], bad: 0, ms: 0 });
+    try { await this.loadHand(hand); } catch (e) { console.warn('hand model: ' + e.message); }
   }
   /** The head finder for the crown. It is an extra: if it fails, the game goes on without it. onHead gets [eye, eye, nose, mouth], mirrored. */
   async loadHead(workerCode, wanted, onHead) {
@@ -51,34 +76,57 @@ export class Tracker {
     } }; this.onHead = onHead; this.headWorker = w; this.headWanted = wanted;
   }
   /** The follower keeps the blade on the finger in every camera frame while the hand model is still thinking. */
-  startFollower(workerCode) {
-    const w = new Worker(URL.createObjectURL(new Blob([workerCode], { type: 'text/javascript' }))); w.postMessage({ type: 'follow' }); this.inFlight = 0;
-    w.onerror = () => { this.follower = null; }; w.onmessage = ({ data }) => { if (data.type !== 'tip') return; this.inFlight--; this.followMs = data.ms; this.hands.forEach((h) => { const at = data.at[h.slot]; if (at) { h.path.push({ id: data.id, ...at }); if (h.path.length > 14) h.path.shift(); } else h.path = []; }); this.show(data.tips, data.ts); data.heads.forEach((h, slot) => { if (h && this.faces[slot]) this.showHead(h, slot); }); }; this.follower = w;
+  startFollower() {
+    const w = new Worker(URL.createObjectURL(new Blob([this.code], { type: 'text/javascript' }))); w.postMessage({ type: 'follow' }); this.inFlight = 0; this.answered = performance.now();
+    w.onerror = () => { this.follower = null; }; w.onmessage = ({ data }) => { if (data.type !== 'tip') return; this.inFlight--; this.answered = performance.now(); this.followMs = data.ms; this.hands.forEach((h) => { const at = data.at[h.slot]; if (at) { h.path.push({ id: data.id, ...at }); while (h.path.length > KEEP && at.t - h.path[0].t > REMEMBER) h.path.shift(); } else h.path = []; }); this.show(data.tips, data.ts); data.heads.forEach((h, slot) => { if (h && this.faces[slot]) this.showHead(h, slot); }); }; this.follower = w;
   }
   start() {
-    const v = this.video, wait = () => (v.requestVideoFrameCallback ? v.requestVideoFrameCallback(onFrame) : requestAnimationFrame(onFrame));
-    const onFrame = () => { wait(); this.frame(); }; wait();
+    if (this.on) return; this.on = true; this.fresh = performance.now(); const v = this.video, rvfc = !!v.requestVideoFrameCallback, wait = () => (rvfc ? v.requestVideoFrameCallback(onFrame) : requestAnimationFrame(onFrame));
+    let was = -1; const onFrame = () => { wait(); if (rvfc) this.called = performance.now(); else { const q = this.count; if (q === was || q < 0) return; was = q; } this.frame(); }; wait(); setInterval(() => this.watch(), 500);
+    // some browsers stop telling when a new picture is there; then look for it on every turn of the screen
+    let n = -1; const poll = () => { requestAnimationFrame(poll); if (!rvfc || performance.now() - (this.called || 0) < 700) return; const q = this.count; if (q !== n) { n = q; if (q >= 0) this.frame(); } }; poll();
+  }
+  /** How many pictures came so far. The clock of a video goes on even when its camera has stopped, so it only counts when nothing better is known. */
+  get count() { const v = this.video, t = this.stream?.getVideoTracks()[0]; if (!t || t.readyState === 'ended' || t.muted) return -1; return v.getVideoPlaybackQuality?.().totalVideoFrames || v.currentTime; }
+  /** Twice a second: is anything stuck? */
+  watch() {
+    const now = performance.now(), v = this.video, slept = now - (this.looked || 0) > 1600; this.looked = now; if (document.hidden || slept) { this.fresh = this.answered = now; for (const h of this.hands) h.asked = Math.max(h.asked, now - 1000); return; } // the page itself was away
+    if (this.shrinking && now - this.lastFrame > HUNG.picture) { this.shrinking = null; this.plain = true; }
+    if (this.follower && this.inFlight > 2 && now - this.answered > HUNG.follower) { console.warn('the follower starts again'); this.follower.terminate(); for (const h of this.hands) Object.assign(h, { box: null, path: [], holds: false }); this.startFollower(); }
+    for (const h of this.hands) if (h.worker && ((h.busy && now - h.asked > HUNG.model) || h.bad > 12)) this.reload(h);
+    if (this.recamera && !this.reopening && this.idle?.()) this.resetCamera();
+    if (this.reopening || this.trouble === 'lost') return; if (v.paused) v.play()?.catch(() => {}); if (now - this.fresh > HUNG.camera || this.stream?.getVideoTracks()[0]?.readyState === 'ended') this.reopen();
+  }
+  /** One small copy of the camera picture, the long side `size` pixels. */
+  async shrink() {
+    const v = this.video, k = this.size / Math.max(v.videoWidth, v.videoHeight), w = Math.round(v.videoWidth * k), h = Math.round(v.videoHeight * k); if (!this.plain) return createImageBitmap(v, { resizeWidth: w, resizeHeight: h, resizeQuality: 'low' });
+    const c = (this.copy ||= new OffscreenCanvas(w, h)); if (c.width !== w || c.height !== h) { c.width = w; c.height = h; } c.getContext('2d').drawImage(v, 0, 0, w, h); return c.transferToImageBitmap();
   }
   /** One camera frame: always to the follower, and to the slower models whenever they are free. */
   async frame() {
-    const v = this.video; if (v.readyState < 2 || !v.videoWidth || this.shrinking) return; const now = performance.now(), id = ++this.id; this.shrinking = true;
+    const v = this.video; if (v.readyState < 2 || !v.videoWidth) return; const now = performance.now(); this.fresh = now; this.trouble = null; this.tries = 0; this.onFrame?.(now); if (this.shrinking) return; const id = ++this.id, mine = (this.shrinking = {});
     this.fps += (1000 / Math.max(1, now - (this.lastFrame || now - 33)) - this.fps) * 0.1; this.lastFrame = now;
     try {
-      const f = await createImageBitmap(v, { resizeWidth: this.size, resizeHeight: Math.round((this.size * v.videoHeight) / v.videoWidth), resizeQuality: 'low' });
+      const f = await this.shrink(); this.skipped = 0; if (this.shrinking !== mine) { f.close(); return; } // too late: the next picture is already on its way
       if (this.follower && this.inFlight < 3) { this.inFlight++; this.follower.postMessage({ type: 'frame', id, ts: now, frame: f }); }
-      if (this.headWorker && !this.headBusy && now - (this.headAt || 0) > (this.follower ? 350 : 90) && this.headWanted()) { this.headBusy = true; this.headAt = now; this.headWorker.postMessage({ type: 'frame', id, ts: now, frame: f }); }
+      if (this.headWorker && !this.headBusy && now - (this.headAt || 0) > (this.follower ? HEAD[this.lite] : 90) && this.headWanted()) { this.headBusy = true; this.headAt = now; this.headWorker.postMessage({ type: 'frame', id, ts: now, frame: f }); }
       this.waiting?.f.close(); this.waiting = { f, id, now }; this.feed();
-    } catch { /* the camera skipped a frame */ } this.shrinking = false;
+    } catch { if (++this.skipped > 8) this.plain = true; /* the camera skipped a frame, or this browser cannot make small copies this way */ } if (this.shrinking === mine) this.shrinking = null;
   }
   /** Give each hand model the newest picture as soon as it is free. A model that has to search never sees the hand the other model holds, and looks first on the other side. */
   feed() {
     const q = this.waiting; if (!q) return; const now = performance.now();
     for (const h of this.hands) {
       if (!h.worker || h.busy || h.last === q.id) continue; const o = this.hands[1 - h.slot], mine = this.has(h), other = !!o.worker && this.has(o);
-      const rest = !mine && (other || h.slot) && now - h.seen > 1500 ? SEARCH : mine && other ? PAIR : 0; if (now - h.asked < rest * (h.ms || 55) - 12) continue;
+      if ((this.lite > 1 && o.busy) || now - h.asked < this.every(h, mine, other, now) - 12) continue;
       const go = this.moved(h, q.now), last = h.path.at(-1); h.asked = now; h.busy = true; h.last = q.id; h.sent = q.now;
       h.worker.postMessage({ type: 'frame', id: q.id, ts: q.now, frame: q.f, moved: go.x, half: this.split, near: this.split ? (h.slot ? 0.25 : 0.75) : mine && last ? last.x : other ? (o.box[0] + o.box[2] < 1 ? 1 : 0) : null, first: h.slot, cover: this.split ? (h.slot ? [0.5, 0, 1, 1] : [0, 0, 0.5, 1]) : other && !h.holds ? this.box(o, q.now) : null });
     }
+  }
+  /** The shortest time between two starts of a model. On a weak device it rests as long as it works, and looks for a second hand only now and then. */
+  every(h, mine, other, now) {
+    const ms = h.ms || 55, search = !mine && (other || h.slot) && now - h.seen > 1500; if (!this.lite) return ms * (search ? SEARCH : mine && other ? PAIR : 0);
+    return search && !this.split ? Math.max(ms * 3, this.lite > 1 ? 1500 : 700) : ms + Math.min(ms, 300);
   }
   /** Is there a hand here? The model sees it, or lost it for a moment while the follower is still on it. */
   has(h) { return !!h.box && (h.holds || !!h.path.length); }
@@ -90,7 +138,7 @@ export class Tracker {
   /** Where that hand is now: the box the model saw, moved along with it. */
   box(h, t) { const { box } = h, { x, y } = this.moved(h, t); return [box[0] + x - PAD, box[1] + y - PAD * 1.6, box[2] + x + PAD, box[3] + y + PAD * 1.6]; }
   result(d, h) {
-    if (d.type !== 'tips') { if (d.type === 'warn') console.warn(d.message); return; } h.busy = false; const now = performance.now(), hand = d.tips[0] || null, o = this.hands[1 - h.slot]; h.ms = d.ms; if (!h.slot || !this.ms) this.ms = d.ms;
+    if (d.type !== 'tips') { if (d.type === 'warn') console.warn(d.message); return; } h.busy = false; h.bad = d.failed ? h.bad + 1 : 0; const now = performance.now(), hand = d.tips[0] || null, o = this.hands[1 - h.slot]; h.ms = d.ms; if (!h.slot || !this.ms) this.ms = d.ms;
     // both models on one hand (they can meet when hands cross): the one that had its hand first keeps it, the other goes looking again
     const old = this.has(h), twin = !this.split && hand && this.has(o) && same(hand.box, this.box(o, h.sent)) && (!old || h.since > o.since); h.holds = !!hand && !twin;
     if (twin) { if (h.box) this.follower?.postMessage({ type: 'drop', slot: h.slot }); h.box = null; h.path = []; h.seen = -1e9; }
@@ -99,7 +147,7 @@ export class Tracker {
   }
   /** Hand the answer on: to the follower, or straight to the game when there is no follower. */
   pass(h, id, hand) {
-    if (this.follower) { this.follower.postMessage({ type: 'hand', slot: h.slot, id, hand }); return; }
+    if (this.follower) { this.follower.postMessage({ type: 'hand', slot: h.slot, id, hand, wait: performance.now() - h.sent + Math.max(h.ms, this.every(h, true, this.has(this.hands[1 - h.slot]), 0)) }); return; }
     this.show(hand ? [{ ...hand, hand: `${h.slot}.0` }] : [], h.sent);
   }
   /** The face keeps the shape the head finder last saw and moves with the followed eyes. */

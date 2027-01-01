@@ -1,7 +1,7 @@
 // Follows the cutting fingertip of one hand from one camera frame to the next by matching small patches of the picture.
 // The hand model is accurate but slow, and it lets go of fast hands. This takes about a millisecond, so it can run
 // on every camera frame; each model result then puts it back on the exact fingertip.
-const KEEP = 12; // frames remembered, so a late model result can be replayed up to now
+const KEEP = 12, REMEMBER = 1400; // frames remembered, so a late model result can be replayed up to now: at least so many, and as long (ms) as a slow device needs for one answer
 // reach: furthest move between two frames, in small-picture pixels. coast: ms it may go on alone after the model last saw the thing.
 const STRAIGHT = 1.45, PATIENCE = 1500; // how straight a raised finger looks to the model, and how long (ms) to doubt answers that say otherwise
 const AGAIN = [6, 6]; // how far around a move that is already known to look again (pixels)
@@ -16,17 +16,18 @@ export function toPlanes(rgba, w, h) {
 }
 
 export class Follower {
-  constructor(kind = 'finger') { this.o = kind === 'head' ? HEAD : FINGER; this.frames = []; this.who = 0; this.reset(); }
+  constructor(kind = 'finger') { this.o = kind === 'head' ? HEAD : FINGER; this.frames = []; this.who = 0; this.coast = this.o.coast; this.reset(); }
   reset() { this.tip = null; this.slip = [0, 0]; this.v = [0, 0]; this.hand = null; this.sure = -1e9; this.good = -1e9; this.doubt = 0; this.miss = 0; }
 
   /** A new camera frame. Returns the fingertip in it (0..1), or null. */
   push(id, t, planes) {
-    this.slip = [this.slip[0] * 0.55, this.slip[1] * 0.55]; this.frames.push({ id, t, ...planes }); if (this.frames.length > KEEP) this.frames.shift();
-    if (this.tip) { if (t - this.sure > this.o.coast) this.reset(); else this.advance(this.frames.at(-2), this.frames.at(-1)); }
+    this.slip = [this.slip[0] * 0.55, this.slip[1] * 0.55]; this.frames.push({ id, t, ...planes }); while (this.frames.length > KEEP && t - this.frames[0].t > REMEMBER) this.frames.shift();
+    if (this.tip) { if (t - this.sure > this.coast) this.reset(); else this.advance(this.frames.at(-2), this.frames.at(-1)); }
     const p = this.where(); if (p) this.last = p; return p;
   }
   /** The model's answer for an earlier frame: `hand` = { x, y, bx, by } (tip and base of the finger), or null when it found none. */
-  correct(id, hand) {
+  correct(id, hand, wait = 0) {
+    this.coast = Math.min(2800, Math.max(this.o.coast, wait * 1.3)); // `wait`: how long after this frame the next answer will be here
     // The model loses fast hands all the time, so go on without it; `coast` decides when to give up. But a hand that stands still is easy to see: if it is not found then, it has left.
     if (!hand) { if (this.tip && ++this.miss >= GONE && Math.hypot(...this.v) < SLOW) this.reset(); return; } this.miss = 0;
     const k = this.frames.findIndex((f) => f.id === id); if (k < 0) return; const f = this.frames[k], { w, h } = f, old = this.where();
@@ -36,7 +37,8 @@ export class Follower {
     if (!this.tip && this.last && ((hand.side && hand.side !== this.side) || Math.hypot(hand.x - this.last.x, hand.y - this.last.y) > 0.6)) this.who++; this.side = hand.side;
     this.sure = f.t; this.finger = hand.finger; this.tip = [hand.x * w, hand.y * h]; const right = f.at && Math.hypot(f.at[0] - this.tip[0], f.at[1] - this.tip[1]) < 6; f.at = this.tip; const ax = hand.bx * w - this.tip[0], ay = hand.by * h - this.tip[1], len = Math.hypot(ax, ay) || 1;
     this.hand = { ax: ax / len, ay: ay / len, len, R: Math.round(Math.min(15, Math.max(6, len * 0.62))), ...skinAlong(f, this.tip, ax, ay) };
-    for (let i = k + 1; i < this.frames.length && this.tip; i++) this.advance(this.frames[i - 1], this.frames[i], right && !!this.frames[i].go);
+    // a slow device answers so late that the way back to now is long: take bigger steps then
+    const end = this.frames.length - 1, step = Math.ceil((end - k) / KEEP) || 1; for (let i = k, n; i < end && this.tip; i = n) { n = Math.min(end, i + step); const to = this.frames[n]; if (step === 1) { this.advance(this.frames[i], to, right && !!to.go); continue; } this.v = this.v.map((q) => q * (n - i)); this.advance(this.frames[i], to); this.v = this.v.map((q) => q / (n - i)); to.go = null; }
     // small corrections slide in over a few frames: a jump would look like a slash
     this.slip = [0, 0]; const now = this.where(); if (old && now && old.finger === now.finger) { const dx = (old.x - now.x) * w, dy = (old.y - now.y) * h; if (Math.hypot(dx, dy) < 9) this.slip = [dx, dy]; }
   }

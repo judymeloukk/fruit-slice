@@ -20,17 +20,18 @@ async function init({ loader, wasm, model, delegate, hands, conf, head }) {
   try { lm = await HandLandmarker.createFromOptions(fileset, options(delegate)); } catch (e) { used = delegate === 'GPU' ? 'CPU' : 'GPU'; lm = await HandLandmarker.createFromOptions(fileset, options(used)); }
   // the first run compiles everything, so do it before the player sees the game
   const c = new OffscreenCanvas(320, 180); c.getContext('2d').fillRect(0, 0, 320, 180); lm.detectForVideo(c, ++lastTs);
-  postMessage({ type: 'ready', delegate: used });
+  let speed = 1e9; for (let i = 0; i < 3; i++) { const s = performance.now(); lm.detectForVideo(c, ++lastTs); speed = Math.min(speed, performance.now() - s); } // how fast is this device?
+  postMessage({ type: 'ready', delegate: used, speed });
 }
 
 /* ---------- following ---------- */
-const SMALL = 240; let hands = null, heads = null, pad = null;
+const SMALL = 240; let hands = null, heads = null, pad = null; const fresh = () => { hands = [new Follower(), new Follower()]; heads = [new Follower('head'), new Follower('head')]; };
 function follow(data) {
-  if (data.type === 'hand') { hands[data.slot].correct(data.id, data.hand); return; }
+  if (data.type === 'hand') { hands[data.slot].correct(data.id, data.hand, data.wait); return; }
   if (data.type === 'drop') { hands[data.slot].reset(); return; }
   if (data.type === 'nohead') { heads.forEach((h) => h.reset()); return; }
   if (data.type === 'head') { heads[data.slot].correct(data.id, data.head); return; }
-  const s = performance.now(), f = data.frame, w = SMALL, h = Math.round((SMALL * f.height) / f.width); if (!pad || pad.canvas.height !== h) pad = new OffscreenCanvas(w, h).getContext('2d', { willReadFrequently: true });
+  const s = performance.now(), f = data.frame, k = SMALL / Math.max(f.width, f.height), w = Math.round(f.width * k), h = Math.round(f.height * k); if (!pad || pad.canvas.height !== h || pad.canvas.width !== w) { if (pad) fresh(); pad = new OffscreenCanvas(w, h).getContext('2d', { willReadFrequently: true }); } // a phone was turned: start again
   pad.drawImage(f, 0, 0, w, h); f.close(); const planes = toPlanes(pad.getImageData(0, 0, w, h).data, w, h), at = hands.map((q) => q.push(data.id, data.ts, planes)), tips = at.flatMap((p, slot) => (p && p.x > -0.03 && p.y > -0.03 && p.x < 1.03 && p.y < 1.03 ? [{ finger: p.finger, x: p.x, y: p.y, hand: `${slot}.${hands[slot].who}` }] : []));
   postMessage({ type: 'tip', id: data.id, ts: data.ts, tips, at, heads: heads.map((h) => h.push(data.id, data.ts, planes)), ms: performance.now() - s });
 }
@@ -60,7 +61,7 @@ function describe(p, world, side) {
 }
 
 onmessage = async ({ data }) => {
-  if (data.type === 'follow') { hands = [new Follower(), new Follower()]; heads = [new Follower('head'), new Follower('head')]; return; } if (hands) { follow(data); return; }
+  if (data.type === 'follow') { fresh(); return; } if (hands) { follow(data); return; }
   if (data.type === 'init') { try { await init(data); } catch (e) { postMessage({ type: 'error', message: String(e?.message || e) }); } return; }
   if (face) {
     let heads = []; const s = performance.now();
@@ -68,14 +69,14 @@ onmessage = async ({ data }) => {
     data.frame.close(); postMessage({ type: 'head', id: data.id, heads, ms: performance.now() - s }); return;
   }
   if (!lm) { data.frame.close(); return; }
-  const t0 = performance.now(); let tips = [];
+  const t0 = performance.now(); let tips = [], failed = false;
   try {
     lastTs = Math.max(lastTs + 1, Math.round(data.ts));
     const W = data.frame.width; view = aim(W, data.frame.height, data); const r = lm.detectForVideo(look(data.frame, data.cover), lastTs);
     if (r.landmarks.length) {
       const p = r.landmarks[0].map((q) => ({ x: (view.x + q.x * view.s) / W, y: q.y })); lost = turn = 0; tips = [describe(p, r.worldLandmarks[0], r.handedness?.[0]?.[0]?.categoryName)]; held = (tips[0].box[0] + tips[0].box[2]) / 2;
     } else { held = null; if (++lost > 12) picker.reset(); } // the hand left the picture: start again from the index finger
-  } catch (e) { postMessage({ type: 'warn', message: String(e?.message || e) }); }
+  } catch (e) { failed = true; postMessage({ type: 'warn', message: String(e?.message || e) }); }
   data.frame.close();
-  postMessage({ type: 'tips', id: data.id, tips, ms: performance.now() - t0 });
+  postMessage({ type: 'tips', id: data.id, tips, failed, ms: performance.now() - t0 });
 };

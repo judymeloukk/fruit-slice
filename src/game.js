@@ -1,5 +1,6 @@
 // Physics, slicing and flow: menu -> a round -> results. What makes each mode different is in modes.js; the two battles bring their own rules.
 import * as THREE from 'three';
+import { UPRIGHT } from './view.js';
 import { FRUITS, freeGroup } from './fruits.js';
 import { DASH, DROP, SMOKE, SPARK, STAR, pick, rand, texture } from './fx.js';
 import { TAU, clamp, mix, smooth } from './paint.js';
@@ -204,17 +205,21 @@ export class Game {
     const f = this.spawn(kind, { x, y, gravity: 0, scale, q: new THREE.Quaternion(), w: new THREE.Vector3(), wait: 0.25, reach: reach * size, zone, armed: (this.now || 0) + hold, float: { x, y, s: rand(TAU) } }), m = this.fx.sprite(texture(badge(label, foot, px)), '#ffffff', -55, -1); m.position.x = x; m.position.y = y; const R = { m, f, at, t: 0, x, y, size: 7.4 * size, gone: 0, d: 4 * size, label }; this.rings.push(R);
     f.pick = (blade) => { this.sound.go(); R.gone = 0.001; R.button?.remove(); if (stay) { this.after(0.35, () => act(blade)); return; } for (const o of [...this.fruits]) if (o !== f) { o.float = null; o.gravity = 1; o.pick = null; o.wait = 0; o.scrap = true; o.reach = 0; } for (const q of this.rings) if (q !== R) q.gone = 0.001; this.state = 'leaving'; this.after(0.75, act); };
   }
+  get endY() { return this.view.hw < UPRIGHT ? -1.85 : -2.45; }
   /** Pick a choice without the finger (the clickable buttons on the results). Same cut, same result. */
   choose(i) { const R = this.rings[i]; if (['menu', 'results', 'battle', 'duo'].includes(this.state) && R && !R.f.dead) this.slice(R.f, 0.9, 0.43, 0, { pass: -1 }); }
   /** The window changed size: put the choices back in place. */
-  layout() { for (const R of this.rings) { R.x = R.m.position.x = R.at(this.view.hw); if (R.f.float) R.f.float.x = R.x; } }
+  layout() {
+    const shape = this.view.hw < UPRIGHT; if (shape !== this.upright && this.state === 'battle' && this.battle.view === 'door') { this.upright = shape; this.battle.open(); return; } if (shape !== this.upright && ['menu', 'results'].includes(this.state)) { this.upright = shape; if (this.state === 'menu') { this.menu(); return; } for (const R of this.rings) R.y = R.m.position.y = R.f.float.y = this.endY; } this.upright = shape;
+    for (const R of this.rings) { R.x = R.m.position.x = R.at(this.view.hw); if (R.f.float) R.f.float.x = R.x; }
+  }
   menu() {
-    this.reset(); this.state = 'menu'; this.mode = null; this.dare = null; this.save.round = this.save.idle; this.ui.screen('menu');
-    const size = clamp(this.view.hw / 17.6, 0.3, 0.5), row = (n, i) => (hw) => (i - (n - 1) / 2) * Math.min(3.5, (hw * 2 - 0.6) / 5);
+    this.upright = this.view.hw < UPRIGHT; this.reset(); this.state = 'menu'; this.mode = null; this.dare = null; this.save.round = this.save.idle; this.ui.screen('menu');
+    const { upright } = this, size = upright ? clamp(this.view.hw * 0.12, 0.24, 0.5) : clamp(this.view.hw / 17.6, 0.3, 0.5), row = (n, i) => (hw) => (i - (n - 1) / 2) * (upright ? hw * 0.64 : Math.min(3.5, (hw * 2 - 0.6) / 5));
     // a small reach, so a short slash takes the fruit under it and not its neighbour
     const put = (list, y) => list.forEach(([label, kind, act], i) => this.ring(label, kind, row(list.length, i), y, size, act, 0.6, '', false, { reach: 1.75, px: 400 }));
-    put([...['classic', 'zen', 'time', 'survival', 'rush'].map((m) => [MODES[m].name, MODES[m].fruit, () => this.begin(m)])], 1.15);
-    put([['Boss Rush', 'cub', () => this.begin('boss')], ['Challenges', 'plum', () => this.ui.page('challenges')], ['2 Players', 'greenApple', () => this.duo.open()], ['Online Battle', 'pineapple', () => this.battle.open()]], -1.75);
+    const all = [...['classic', 'zen', 'time', 'survival', 'rush'].map((m) => [MODES[m].name, MODES[m].fruit, () => this.begin(m)]), ['Boss Rush', 'cub', () => this.begin('boss')], ['Challenges', 'plum', () => this.ui.page('challenges')], ['2 Players', 'greenApple', () => this.duo.open()], ['Online Battle', 'pineapple', () => this.battle.open()]];
+    if (upright) [1.75, -0.45, -2.65].forEach((y, i) => put(all.slice(i * 3, i * 3 + 3), y)); else { put(all.slice(0, 5), 1.15); put(all.slice(5), -1.75); } // a phone held upright has room for three in a row
     this.ui.buttons();
   }
   /** `dare` is the challenge to play, for the challenge mode only. */
@@ -233,8 +238,8 @@ export class Game {
   results(top, high) {
     const { mode, dare, save, M } = this, r = Object.assign(save.round, { score: this.score, secs: this.time, longest: this.longest, tier: this.topTier, crits: this.crits }); if (dare || M.frenzy || M.boss) r.missed++; // a perfect round is one where fruit can be missed
     const won = dare?.state === 'won', pay = won ? reward(save.data, dare.c) : 0, info = { cut: this.cuts, combo: this.topCombo, longest: this.longest, grand: this.grand, crits: this.crits, tier: this.topTier, kings: this.kings, bosses: r.bosses, kinds: { ...r.kinds }, rares: this.found, photos: this.photos.list, time: this.time, stage: this.stageNo, cleared: this.cleared, dare: dare && { ...dare.c, won, why: dare.why, pay } }, gain = save.finish(pay);
-    this.reset(); this.state = 'results'; this.ui.screen('results'); const size = clamp(this.view.hw * 0.08, 0.5, 0.66), foot = 'slice or click';
-    this.ring(dare && !won ? 'try again' : 'play again', M.fruit, (w) => w * 0.18, -2.45, size, () => this.begin(mode, dare?.c), 1.5, foot); this.ring('menu', 'orange', (w) => w * 0.7, -2.45, size, () => this.menu(), 1.5, foot); this.ui.results({ mode, score: this.score, best: high, top, ...info }); this.ui.gain(gain);
+    this.upright = this.view.hw < UPRIGHT; this.reset(); this.state = 'results'; this.ui.screen('results'); const { upright } = this, size = upright ? clamp(this.view.hw * 0.17, 0.3, 0.42) : clamp(this.view.hw * 0.08, 0.5, 0.66), foot = 'slice or click', y = this.endY;
+    this.ring(dare && !won ? 'try again' : 'play again', M.fruit, (w) => w * (w < UPRIGHT ? -0.48 : 0.18), y, size, () => this.begin(mode, dare?.c), 1.5, foot); this.ring('menu', 'orange', (w) => w * (w < UPRIGHT ? 0.48 : 0.7), y, size, () => this.menu(), 1.5, foot); this.ui.results({ mode, score: this.score, best: high, top, ...info }); this.ui.gain(gain);
   }
   setPaused(v) { if (this.mode === 'battle') { if (!v || ['play', 'intro'].includes(this.state)) this.ui.pause(v); return; } if (v && !['play', 'intro'].includes(this.state)) return; this.paused = v; this.sound.fuse(false); this.ui.pause(v); }
 
