@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import workerCode from 'worker:code';
+import { Paper } from './paper.js';
+import { nice, rank } from './camera.js';
 import { UPRIGHT, setupScene } from './view.js';
 import { FRUITS, FruitKit, freeGroup } from './fruits.js';
 import { FX, pick } from './fx.js';
@@ -24,7 +26,7 @@ import { Pages } from './pages.js';
 import { wearCrown } from './crowns.js';
 import { decorate } from './decor.js';
 
-const $ = (id) => document.getElementById(id), body = document.body, sound = new Sound(), view = setupScene($('gl')), kit = new FruitKit();
+const $ = (id) => document.getElementById(id), body = document.body, sound = new Sound(), view = setupScene($('gl'), __DEBUG__ && /soft/.test(location.hash) ? true : undefined), kit = new FruitKit();
 const intro = new Intro($('intro')); intro.start(); if (__DEBUG__) window.__intro = intro; // it needs no fonts and no fruit, so it is there at once
 let fx, game, tracker, pages; const save = new Progress();
 const bar = { heat: new Meter($('m-heat'), 240, 34), streak: new Meter($('m-streak'), 190, 27), king: new Meter($('m-king'), 380, 34) }, lives = [...$('lives').children];
@@ -65,13 +67,15 @@ function again(e, name) { e.classList.remove(name); void e.offsetWidth; e.classL
 const eye = document.createElement('canvas').getContext('2d', { willReadFrequently: true }); eye.canvas.width = 32; eye.canvas.height = 18;
 function tint() { const v = $('video'); if (!v.videoWidth) return; eye.drawImage(v, 0, 0, 32, 18); const d = eye.getImageData(0, 0, 32, 18).data, l = []; for (let i = 0; i < d.length; i += 4) l.push(d[i] * 0.3 + d[i + 1] * 0.59 + d[i + 2] * 0.11); const b = l.sort((a, q) => a - q)[Math.floor(l.length * 0.8)]; body.style.setProperty('--tint', clamp((b - 140) / Math.max(1, b - 20), 0.14, 0.45).toFixed(2)); }
 function panel(open, inGame) { $('panel').hidden = !open; const duel = inGame && game.mode === 'battle'; $('p-title').textContent = duel ? 'The match goes on!' : inGame ? 'Paused' : 'Settings'; $('p-resume').textContent = duel ? 'Keep slicing' : inGame ? 'Resume' : 'Done'; $('p-menu').hidden = !inGame; $('p-menu').textContent = duel ? 'Leave room' : 'Main menu'; if (open) $('p-resume').focus(); }
+/** With more than one camera, the settings say which one is used, and a press takes the next. */
+function showCameras() { const c = tracker.cameras, all = c.all.filter((q) => rank(q.label) < 3 || q.label === c.now); tracker.plugged(); $('p-cam').hidden = PHONE || all.length < 2 || !tracker.stream; $('p-next').textContent = nice(c.now || ''); $('p-next').onclick = async () => { const next = all[(all.findIndex((q) => q.label === c.now) + 1) % all.length]; $('p-next').disabled = true; $('p-next').textContent = nice(next.label); await tracker.useCamera(next.label); $('p-next').disabled = false; showCameras(); }; }
 const closePanel = () => { if (game?.paused) game.setPaused(false); else panel(false); };
 
 icons(); backdrops(); lump($('go'), 3); lump($('p-resume'), 5); rough($('outside'), { amp: 9, seed: 2 }); rough(document.querySelector('#panel .card'), { amp: 9, seed: 7 }); rough($('receipt'), { amp: 7, seed: 4, teeth: 13 });
 
 /** How sharp the drawing is, for each pace. A phone has a small screen, so it can stay sharper. */
 const SHARP = PHONE ? [1.5, 1.5, 1.1] : [1.5, 1, 0.8];
-const pace = new Pace((level) => { tracker.ease(level); resize(); console.info('pace ' + level); });
+const pace = new Pace(view.soft, (level) => { tracker.ease(level); resize(); console.info('pace ' + level); });
 function resize() { view.resize(innerWidth, innerHeight, SHARP[pace.level]); fx?.resize(); scenery(); }
 /** The camera frame and the background from the shop. */
 function scenery() { const c = $('scene'), back = save.worn('back').id, frame = save.worn('frame').id; const bare = back === 'none' && frame === 'none'; body.classList.toggle('dressed', !bare); if (bare) { c.width = c.height = 1; return; } decorate(c, innerWidth, innerHeight, back, frame, Math.min(1.5, devicePixelRatio || 1)); }
@@ -106,17 +110,20 @@ function news() {
   const now = tracker.trouble; if (now === ui.trouble) return; const was = ui.trouble; ui.trouble = now; if (now && !was && game.mode !== 'battle') game.setPaused(true);
   if (game.paused) $('p-title').textContent = now ? 'The camera stopped' : 'The camera is back';
 }
+const PICTURE = { black: 'The camera picture is black. Open its cover or switch it on', still: 'The camera only sends a still picture', slow: 'The camera is slow. More light helps' };
+/** Something is wrong with the picture itself. */
+const eyes = (k) => PICTURE[k] + (k !== 'slow' && !$('p-cam').hidden ? ', or pick another camera in the settings' : '');
 const TROUBLE = { again: 'The camera stopped. Starting it again…', lost: 'The camera stopped. Close other apps that use it, then reload this page' };
 function hint() {
   news(); if (tracker.trouble) { const e = $('hint'), m = TROUBLE[tracker.trouble]; if (e.textContent !== m) e.textContent = m; e.classList.add('show'); return; }
   const s = game.state, gone = performance.now() - (tracker?.seen ?? 0) > 1800; let m = '';
-  if (s === 'menu') m = gone ? 'Hold a finger up to the camera' : 'Slice a fruit to choose'; else if (s === 'battle') m = gone && game.rings.length ? 'Hold a finger up to the camera' : ''; else if (game.mode === 'duo') { game.duo.ui.lost(performance.now(), s === 'play'); if (s === 'duo' && view.hw < UPRIGHT) m = 'Turn the device sideways to play together'; else if (s === 'duo' && game.duo.view === 'setup') m = { wait: 'Getting ready to follow the second player…', no: 'This device can only follow one hand, so two players won’t work here' }[tracker?.pair] || (game.duo.seen.some((t) => performance.now() - t > 1800) ? 'Each player: hold one finger up on your own side' : ''); } else if (s === 'play' && gone) m = 'I can’t see your finger';
+  const wrong = tracker.picture; if (gone && wrong && wrong !== 'slow' && ['menu', 'battle', 'duo', 'play'].includes(s)) m = eyes(wrong); else if (s === 'menu') m = gone ? 'Hold a finger up to the camera' : wrong ? eyes(wrong) : 'Slice a fruit to choose'; else if (s === 'battle') m = gone && game.rings.length ? 'Hold a finger up to the camera' : ''; else if (game.mode === 'duo') { game.duo.ui.lost(performance.now(), s === 'play'); if (s === 'duo' && view.hw < UPRIGHT) m = 'Turn the device sideways to play together'; else if (s === 'duo' && game.duo.view === 'setup') m = { wait: 'Getting ready to follow the second player…', no: 'This device can only follow one hand, so two players won’t work here' }[tracker?.pair] || (game.duo.seen.some((t) => performance.now() - t > 1800) ? 'Each player: hold one finger up on your own side' : ''); } else if (s === 'play' && gone) m = 'I can’t see your finger';
   const e = $('hint'); if (m && e.textContent !== m) e.textContent = m; e.classList.toggle('show', !!m && !game.paused);
 }
 
 let prepared = null; const ready = (async () => {
   resize(); await document.fonts.load('40px "Slice Hand"', 'fruit 0123×+!'); logo($('i-logo'));
-  requestAnimationFrame(frame); wearCrown(save.worn('crown')); kit.skin = save.worn('skin').id; await kit.load(); fx = new FX(view, $('fx')); const g = new Game(view, kit, fx, sound, ui, photos, save); pages = new Pages(g, save, { sound, close: () => g.menu() }); game = g; save.onWear = dress; for (const slot of ['blade', 'juice', 'paper']) dress(slot, save.worn(slot)); ui.streak(0, 0); resize(); prepared = prepare().catch((e) => console.warn(e)); if (__DEBUG__) window.__enter = enter, window.__fs = { game, fx, kit, view, sound, save, pages, pace, get tracker() { return tracker; } };
+  requestAnimationFrame(frame); wearCrown(save.worn('crown')); kit.skin = save.worn('skin').id; await kit.load(); fx = new FX(view, $('fx')); const g = new Game(view, kit, fx, sound, ui, photos, save); pages = new Pages(g, save, { sound, close: () => g.menu() }); game = g; save.onWear = dress; for (const slot of ['blade', 'juice', 'paper']) dress(slot, save.worn(slot)); ui.streak(0, 0); resize(); prepared = prepare().catch((e) => console.warn(e)); if (__DEBUG__) window.__enter = enter, window.__fs = { game, fx, kit, view, sound, save, pages, pace, get tracker() { return tracker; }, Paper };
 })();
 
 /** Before the first round: draw every sticker, and show every fruit (whole, cut, and in its rare skins) far too small to see. That makes the graphics card do its slow first-time work now instead of in the middle of a slice. */
@@ -132,7 +139,7 @@ async function prepare() {
 tracker = new Tracker($('video'), (tips, t) => game.hands(tips.map(toWorld), t));
 const options = __DEBUG__ && /^#(%7B|{)/.test(location.hash) ? JSON.parse(decodeURIComponent(location.hash.slice(1))) : {}; if (options.pace !== undefined) { pace.level = options.pace; pace.fixed = true; }
 pace.idle = () => !['intro', 'play'].includes(game?.state);
-Object.assign(tracker, { lite: pace.level, onSpeed: (ms) => pace.probe(ms), onLoad: () => pace.rest(), onFrame: (now) => pace.shot(now), idle: pace.idle });
+tracker.cameras.onList = showCameras; Object.assign(tracker, { soft: view.soft || !!options.shelf, lite: pace.level, onSpeed: (ms) => pace.probe(ms), onLoad: () => pace.rest(), onFrame: (now) => pace.shot(now), idle: pace.idle });
 /** The head finder for the crown, once. */
 const head = () => (tracker.headAsked ||= tracker.loadHead(workerCode, () => game.needsHead, (q, slot) => game.face(crownSpot(q), slot)).catch((e) => console.warn('no crown on the head: ' + e.message)).finally(() => pace.rest()));
 /** On a weak device everything else is loaded before the game shows, one after the other: loading stops the camera picture for a moment. */
@@ -149,7 +156,8 @@ if (invited()) $('tagline').textContent = `Your friend is waiting in room ${invi
 const CLOSE = PHONE ? 'close it' : 'close Zoom, Discord or any other browser using the camera';
 const problems = {
   NotAllowedError: PHONE ? 'The camera is blocked for this page. Tap the icon next to the address, allow the camera there, then try again.' : 'The camera is blocked for this page. Click the camera or lock icon next to the address, choose Allow, then try again.',
-  NotFoundError: 'No camera found. Connect one and try again.',
+  NotFoundError: PHONE ? 'No camera found.' : 'No camera found. Some laptops have a switch or a key that turns it off: check it, or connect a camera, then try again.',
+  system: 'The computer itself blocks the camera. In the computer’s settings, open Privacy, then Camera, allow it for desktop apps and this browser, then try again.',
   NotReadableError: `The camera won’t open. Another app may be using it: ${CLOSE}, then try again.`,
   NoPicture: `The camera is on, but it sends no picture. Another app may be using it: ${CLOSE}, then try again.`,
 };
@@ -167,15 +175,15 @@ $('go').onclick = async () => {
   sound.unlock(); $('go').disabled = true;
   try {
     if (!tracker.stream) {
-      say('Allow the camera in the browser’s message.'); const late = setTimeout(() => { say(INSIDE ? 'Still no camera. This page is open inside another app: open the link in Chrome or Safari.' : 'Still waiting for the camera. If you see no message, ' + (PHONE ? 'tap' : 'click') + ' the icon next to the address and allow the camera.'); offerLink(); }, 12000);
-      try { await tracker.openCamera(); } finally { clearTimeout(late); }
+      say('Allow the camera in the browser’s message.'); const late = setTimeout(() => { if (tracker.stream) { say('Waiting for a picture from the camera…'); return; } say(INSIDE ? 'Still no camera. This page is open inside another app: open the link in Chrome or Safari.' : 'Still waiting for the camera. If you see no message, ' + (PHONE ? 'tap' : 'click') + ' the icon next to the address and allow the camera.'); offerLink(); }, 12000);
+      try { await tracker.openCamera(); } finally { clearTimeout(late); } showCameras();
     } setTimeout(tint, 1500);
 say('Getting ready to follow your hands…'); await (model ||= loadModel()); await ready; if (pace.level) await Promise.race([Promise.all([extras, prepared]), new Promise((ok) => setTimeout(ok, 15000))]);
     photos.snap(); tint(); // the first picture is slow to take, so take it here and throw it away
     tracker.start(); game.menu(); enter(); pace.rest(); stayAwake();
     head();
   } catch (e) {
-    console.error(e); if (tracker.stream && !tracker.delegate) model = null; say(problems[e.name] || (tracker.stream ? NO_HANDS : 'The camera didn’t start. Try again, or open the game in another browser.')); if (INSIDE || !tracker.stream) offerLink(); $('go').disabled = false; $('go').textContent = 'Try again';
+    console.error(e); if (tracker.stream && !tracker.delegate) model = null; say(problems[e.name === 'NotAllowedError' && !PHONE && /system/i.test(e.message) ? 'system' : e.name] || (tracker.stream ? NO_HANDS : 'The camera didn’t start. Try again, or open the game in another browser.')); if (INSIDE || !tracker.stream) offerLink(); $('go').disabled = false; $('go').textContent = 'Try again';
   }
 };
 

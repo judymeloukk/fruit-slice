@@ -75,7 +75,10 @@ The hand tracking runs on your own computer. No picture is sent or saved anywher
 ## If something does not work
 
 - **The camera does not open**: close other programs that use it (Zoom, Discord), then try again. If you opened the link inside another app (Instagram, TikTok, Facebook), open it in Chrome or Safari instead.
-- **The camera stutters**: the game notices a slow computer and gives it less to do. Closing other tabs and programs helps, and so does plugging in the charger.
+- **The wrong camera, a logo, or a still picture**: programs such as OBS, ManyCam or Snap Camera add a camera of their own. The game looks for the real one by itself, and with more than one camera you can choose in the settings (the gear at the top right).
+- **A black picture**: open the camera's cover, or press the key that switches it on.
+- **The camera stutters**: the game notices a slow computer or a slow camera and gives it less to do. Closing other tabs and programs helps, and so do plugging in the charger and turning on more light: most cameras get slow in the dark.
+- **An old computer, or one whose browser does not use the graphics card**: the game draws and follows your hands without it.
 - **The camera stops in the middle of a round**: the game pauses and starts it again by itself.
 - **On an iPhone** the hand tracking needs iOS 17 or newer.
 - **The game does not see your hands**: turn on more light, and keep your hands inside the picture.
@@ -102,7 +105,9 @@ npm test             # the online rooms (joining, cheating, lost lines), and lev
 | `src/duo.js`, `src/duo-ui.js` | two players at one laptop |
 | `src/progress.js`, `src/challenges.js`, `src/goods.js`, `src/pages.js` | what is saved (levels, coins, achievements, statistics), the daily challenges, the shop, and their pages |
 | `src/worker.js`, `src/finger.js`, `src/follow.js`, `src/tracker.js` | finding the hands and following the fingertips |
+| `src/camera.js` | which camera, when there are several or one refuses |
 | `src/pace.js` | how much work a slow computer or a phone gets |
+| `src/paper.js`, `src/nogl.js` | drawing and hand tracking without a graphics card |
 | `src/battle.js`, `src/battle-link.js`, `src/battle-ui.js` | Online Battle inside the game: the match, the line to the server, the screens |
 | `src/battle-rules.js` | the match plan and the points, used by the game and by the server |
 | `server`, `api/battle.js` | the battle server, and its entry point on Vercel |

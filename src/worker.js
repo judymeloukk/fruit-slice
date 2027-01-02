@@ -4,23 +4,26 @@
 import { FaceDetector, HandLandmarker } from '@mediapipe/tasks-vision';
 import { FingerPicker } from './finger.js';
 import { Follower, toPlanes } from './follow.js';
+import { shelf } from './nogl.js';
 
 let lm = null, face = null, lastTs = 0, lost = 0; const picker = new FingerPicker();
 const url = (buf, type) => URL.createObjectURL(new Blob([buf], { type }));
 
-async function init({ loader, wasm, model, delegate, hands, conf, head }) {
+async function init({ loader, wasm, model, delegate, hands, conf, head, soft }) {
+  const card = () => (soft ? shelf() : new OffscreenCanvas(1, 1)); // `soft`: this browser has no graphics card to pass the pictures through
   const fileset = { wasmLoaderPath: url(loader, 'text/javascript'), wasmBinaryPath: url(wasm, 'application/wasm') };
-  if (head) { face = await FaceDetector.createFromOptions(fileset, { baseOptions: { modelAssetBuffer: new Uint8Array(model), delegate: 'CPU' }, canvas: new OffscreenCanvas(1, 1), runningMode: 'VIDEO', minDetectionConfidence: 0.5 }); postMessage({ type: 'ready', delegate: 'CPU' }); return; }
+  if (head) { face = await FaceDetector.createFromOptions(fileset, { baseOptions: { modelAssetBuffer: new Uint8Array(model), delegate: 'CPU' }, canvas: card(), runningMode: 'VIDEO', minDetectionConfidence: 0.5 }); postMessage({ type: 'ready', delegate: 'CPU' }); return; }
   const options = (d) => ({
-    baseOptions: { modelAssetBuffer: new Uint8Array(model), delegate: d }, canvas: new OffscreenCanvas(1, 1), runningMode: 'VIDEO', numHands: hands,
+    baseOptions: { modelAssetBuffer: new Uint8Array(model), delegate: d }, canvas: card(), runningMode: 'VIDEO', numHands: hands,
     // kept low on purpose: a fast slash blurs the hand and must not be dropped
     minHandDetectionConfidence: conf[0], minHandPresenceConfidence: conf[1], minTrackingConfidence: conf[2],
   });
   let used = delegate;
-  try { lm = await HandLandmarker.createFromOptions(fileset, options(delegate)); } catch (e) { used = delegate === 'GPU' ? 'CPU' : 'GPU'; lm = await HandLandmarker.createFromOptions(fileset, options(used)); }
+  try { lm = await HandLandmarker.createFromOptions(fileset, options(delegate)); } catch (e) { if (!soft) soft = true; else throw e; used = 'CPU'; lm = await HandLandmarker.createFromOptions(fileset, options(used)); }
   // the first run compiles everything, so do it before the player sees the game
-  const c = new OffscreenCanvas(320, 180); c.getContext('2d').fillRect(0, 0, 320, 180); lm.detectForVideo(c, ++lastTs);
+  const c = new OffscreenCanvas(320, 180); c.getContext('2d', soft ? { willReadFrequently: true } : undefined).fillRect(0, 0, 320, 180); lm.detectForVideo(c, ++lastTs);
   let speed = 1e9; for (let i = 0; i < 3; i++) { const s = performance.now(); lm.detectForVideo(c, ++lastTs); speed = Math.min(speed, performance.now() - s); } // how fast is this device?
+  if (__DEBUG__ && soft) console.log('SHELF ' + Object.keys(globalThis.asked || {}).join(' '));
   postMessage({ type: 'ready', delegate: used, speed });
 }
 

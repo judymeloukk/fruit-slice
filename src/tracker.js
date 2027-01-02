@@ -1,6 +1,8 @@
 // Camera + fingertip tracking. The hand model says where the fingers are; the follower keeps up with them in every camera frame.
 // Each hand has its own copy of the model, side by side, so a second hand does not slow the first one down.
 // With two players each copy looks at one half of the picture only: the first at the player on the left of the screen, the second at the one on the right.
+import { Cameras } from './camera.js';
+
 const bytes = async (id) => {
   const el = document.getElementById(id), b64 = el.textContent.trim();
   const raw = Uint8Array.fromBase64 ? Uint8Array.fromBase64(b64) : Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
@@ -15,12 +17,13 @@ const KEEP = 14, REMEMBER = 1400; // pictures a hand's path goes back: at least 
 /** What to ask of the camera, for each pace (see pace.js). */
 const CAMERA = [[1280, 720, 60], [1280, 720, 30], [640, 360, 30]];
 const HUNG = { picture: 1500, follower: 2500, model: 12000, camera: 3000 }; // ms without any answer before something is started again
+const LAZY = 20, DIM = 14; // a camera that gives fewer pictures a second than this is asked for a smaller picture; and if that is no help either, it needs light
 const TRIES = 4, sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 
 export class Tracker {
   /** onTips(tips, time): tips are mirrored, 0..1 inside the camera image. `lite`: how little this device can do, see pace.js. */
   constructor(video, onTips) {
-    this.video = video; this.onTips = onTips; this.lite = 0; this.tries = 0; this.skipped = 0; this.trouble = null;
+    this.video = video; this.onTips = onTips; this.lite = 0; this.tries = 0; this.skipped = 0; this.trouble = null; this.cameras = new Cameras(); this.small = false; this.picture = null; this.beat = null; this.lazy = 0;
     this.hands = [0, 1].map((slot) => ({ slot, worker: null, busy: false, holds: false, box: null, path: [], found: 0, seen: -1e9, since: 0, asked: -1e9, bad: 0, again: 0 })); this.id = 0; this.delay = 40; this.fps = 0; this.seen = -1e9; this.split = false; this.faces = [null, null];
   }
   /** Two players: 'yes', 'wait' (the second model is still loading) or 'no'. */
@@ -28,16 +31,30 @@ export class Tracker {
   /** The second hand model. A very weak device only loads it when two players need it. */
   addSecond() { return (this.second ||= this.loadHand(this.hands[1]).catch((e) => { this.hands[1].worker = null; this.noPair = true; console.warn('one hand only: ' + e.message); }).finally(() => this.onLoad?.())); }
   /** One picture for everybody, or a half for each of two players. Whoever was followed is looked for again. */
-  divide(split) { if (split === this.split) return; this.split = split; if (split && this.worker && !this.noPair) { this.onLoad?.(); this.addSecond(); } for (const h of this.hands) { this.follower?.postMessage({ type: 'drop', slot: h.slot }); Object.assign(h, { holds: false, box: null, path: [], seen: -1e9 }); } this.follower?.postMessage({ type: 'nohead' }); this.faces = [null, null]; }
+  divide(split) { if (split === this.split) return; this.split = split; if (split && this.worker && !this.noPair) { this.onLoad?.(); this.addSecond(); } this.forget(); }
+  /** Look for everybody again. */
+  forget() { for (const h of this.hands) { this.follower?.postMessage({ type: 'drop', slot: h.slot }); Object.assign(h, { holds: false, box: null, path: [], seen: -1e9 }); } this.follower?.postMessage({ type: 'nohead' }); this.faces = [null, null]; }
   /** Which half of the camera picture a player has. The picture on screen is mirrored, so the left player is on its right. */
   mine(slot, x) { return !this.split || (slot ? x < 0.5 : x > 0.5); }
-  get wanted() { const [w, h, fps] = CAMERA[this.lite]; return { width: { ideal: w }, height: { ideal: h }, frameRate: { ideal: fps } }; }
+  get wanted() { const [w, h, fps] = CAMERA[this.small ? 2 : this.lite]; return { width: { ideal: w }, height: { ideal: h }, frameRate: { ideal: fps } }; }
   async openCamera() {
-    const v = this.video; this.stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { ...this.wanted, facingMode: 'user' } });
-    this.stream.getVideoTracks()[0].onended = () => { if (this.on) this.reopen(); }; v.srcObject = this.stream; v.classList.add('live');
+    const v = this.video; this.stream = await this.cameras.open(this.wanted); const track = this.stream.getVideoTracks()[0];
+    track.onended = () => { if (this.on) this.reopen(); }; v.srcObject = this.stream; v.classList.add('live');
     // some phones never say that the video plays, so go by the picture itself
-    for (const end = performance.now() + 10000, go = () => v.play()?.catch(() => {}); ;) { if (v.paused) go(); await sleep(60); if (v.readyState > 1 && v.videoWidth) break; if (performance.now() > end) { this.closeCamera(); throw Object.assign(new Error('no picture'), { name: 'NoPicture' }); } }
+    for (const others = this.cameras.dead.size < 2 && !this.cameras.dead.has(this.cameras.now) && this.cameras.others(this.cameras.now).length, end = performance.now() + (others ? 5000 : this.cameras.dead.size ? 6000 : 10000), go = () => v.play()?.catch(() => {}); ;) {
+      if (v.paused) go(); await sleep(60); if (v.readyState > 1 && v.videoWidth) break;
+      if (performance.now() > end) { this.closeCamera(); this.cameras.dead.add(this.cameras.now); if (others) return this.openCamera(); this.cameras.dead.clear(); throw Object.assign(new Error('no picture'), { name: 'NoPicture' }); } // no picture at all: another camera, if there is one
+    }
+    // simple cameras only manage a few big pictures a second, but thirty small ones
+    this.picture = this.beat = null; this.lazy = 0; if (!this.small && !this.big && track.getSettings?.().frameRate < LAZY && v.videoWidth > 640) { this.small = true; await this.resetCamera(); if (!(track.getSettings().frameRate >= LAZY)) { this.small = false; this.big = true; await this.resetCamera(); } }
   }
+  /** The player picked another camera in the settings. */
+  async useCamera(name) {
+    if (this.reopening) return; this.reopening = true; this.cameras.choose(name); this.small = this.big = false; this.closeCamera(); this.forget(); this.trouble = 'again';
+    try { await this.openCamera(); this.trouble = null; this.tries = 0; } catch (e) { console.warn('camera: ' + e.name); this.trouble = 'lost'; } this.fresh = performance.now(); this.reopening = false; if (this.trouble) { this.trouble = null; this.tries = 0; this.reopen(); }
+  }
+  /** A camera was plugged in or came free. */
+  plugged() { if (this.trouble === 'lost' && !this.reopening) { this.tries = 0; this.reopen(); } }
   closeCamera() { for (const t of this.stream?.getTracks() || []) { t.onended = null; t.stop(); } this.stream = null; }
   /** The camera stopped in the middle of the game: another app took it, the phone slept, a cable came loose. */
   async reopen() {
@@ -57,7 +74,7 @@ export class Tracker {
     await new Promise((ok, bad) => {
       w.onmessage = ({ data }) => { if (data.type === 'ready') { this.delegate = data.delegate; if (!hand.slot && !hand.again) this.onSpeed?.(data.speed); ok(); } else if (data.type === 'error') bad(new Error(data.message)); };
       w.onerror = (e) => bad(new Error(e.message || 'worker'));
-      w.postMessage({ type: 'init', loader, wasm, model, ...this.options }, [loader, wasm, model]);
+      w.postMessage({ type: 'init', loader, wasm, model, soft: this.soft, ...this.options }, [loader, wasm, model]);
     });
     w.onmessage = ({ data }) => this.result(data, hand); hand.worker = w; if (!hand.slot) this.worker = w;
   }
@@ -69,7 +86,7 @@ export class Tracker {
   /** The head finder for the crown. It is an extra: if it fails, the game goes on without it. onHead gets [eye, eye, nose, mouth], mirrored. */
   async loadHead(workerCode, wanted, onHead) {
     const [loader, wasm, model] = await Promise.all([bytes('d-loader'), bytes('d-wasm'), bytes('d-face')]), w = new Worker(URL.createObjectURL(new Blob([workerCode], { type: 'text/javascript' })));
-    await new Promise((ok, bad) => { w.onmessage = ({ data }) => { if (data.type === 'ready') ok(); else if (data.type === 'error') bad(new Error(data.message)); }; w.onerror = (e) => bad(new Error(e.message || 'worker')); w.postMessage({ type: 'init', head: true, loader, wasm, model }, [loader, wasm, model]); });
+    await new Promise((ok, bad) => { w.onmessage = ({ data }) => { if (data.type === 'ready') ok(); else if (data.type === 'error') bad(new Error(data.message)); }; w.onerror = (e) => bad(new Error(e.message || 'worker')); w.postMessage({ type: 'init', head: true, soft: this.soft, loader, wasm, model }, [loader, wasm, model]); });
     w.onmessage = ({ data }) => { if (data.type !== 'head') return; this.headBusy = false; this.headMs = data.ms; for (const slot of this.split ? [0, 1] : [0]) { // the biggest face, or the biggest one in each player's half
       const q = data.heads.find((h) => this.mine(slot, (h[0].x + h[1].x) / 2)); if (!q) continue; const [r, l, , m] = q, eyes = { x: (r.x + l.x) / 2, y: (r.y + l.y) / 2 }; this.faces[slot] = q.map((p) => ({ x: p.x - eyes.x, y: p.y - eyes.y }));
       if (this.follower) this.follower.postMessage({ type: 'head', slot, id: data.id, head: { ...eyes, bx: m.x, by: m.y } }); else this.showHead(eyes, slot);
@@ -90,12 +107,27 @@ export class Tracker {
   get count() { const v = this.video, t = this.stream?.getVideoTracks()[0]; if (!t || t.readyState === 'ended' || t.muted) return -1; return v.getVideoPlaybackQuality?.().totalVideoFrames || v.currentTime; }
   /** Twice a second: is anything stuck? */
   watch() {
-    const now = performance.now(), v = this.video, slept = now - (this.looked || 0) > 1600; this.looked = now; if (document.hidden || slept) { this.fresh = this.answered = now; for (const h of this.hands) h.asked = Math.max(h.asked, now - 1000); return; } // the page itself was away
+    const now = performance.now(), v = this.video, slept = now - (this.looked || 0) > 1600; this.looked = now; if (document.hidden || slept) { this.beat = null; this.fresh = this.answered = now; for (const h of this.hands) h.asked = Math.max(h.asked, now - 1000); return; } // the page itself was away
     if (this.shrinking && now - this.lastFrame > HUNG.picture) { this.shrinking = null; this.plain = true; }
     if (this.follower && this.inFlight > 2 && now - this.answered > HUNG.follower) { console.warn('the follower starts again'); this.follower.terminate(); for (const h of this.hands) Object.assign(h, { box: null, path: [], holds: false }); this.startFollower(); }
     for (const h of this.hands) if (h.worker && ((h.busy && now - h.asked > HUNG.model) || h.bad > 12)) this.reload(h);
     if (this.recamera && !this.reopening && this.idle?.()) this.resetCamera();
+    if (!this.reopening && !this.trouble) { this.pulse(now); this.look(now); }
     if (this.reopening || this.trouble === 'lost') return; if (v.paused) v.play()?.catch(() => {}); if (now - this.fresh > HUNG.camera || this.stream?.getVideoTracks()[0]?.readyState === 'ended') this.reopen();
+  }
+  /** How many pictures a second does the camera really give? (A dark room makes most cameras slow.) */
+  pulse(now) {
+    const n = this.video.getVideoPlaybackQuality?.().totalVideoFrames; if (!n || this.recamera) { this.beat = null; return; } if (!this.beat || n < this.beat.n) { this.beat = { t: now, n }; return; } if (now - this.beat.t < 2000) return;
+    const fps = ((n - this.beat.n) * 1000) / (now - this.beat.t); this.beat = { t: now, n }; this.rate = fps; this.lazy = fps < LAZY ? this.lazy + 1 : 0; if (this.picture === 'slow' && fps > DIM + 2) this.picture = null; if (this.lazy < 2) return; this.lazy = 0;
+    if (!this.small && !this.big && this.video.videoWidth > 640) { this.small = true; this.before = fps; if (fps < DIM) { this.beat = null; this.resetCamera(); } else this.recamera = true; } // a smaller picture: at once if nobody can play like this, or else when no round is running
+    else if (this.small && this.before && fps < this.before * 1.3) { this.small = false; this.big = true; this.recamera = true; } // that was not it: the sharp one again
+    else if (fps < DIM && !this.picture) this.picture = 'slow';
+  }
+  /** Nobody is seen: does the camera show anything at all? `picture` is then 'black' (a cover, a switch) or 'still' (a program that only sends a logo). */
+  look(now) {
+    if (now - this.seen < 1800) { if (this.picture !== 'slow') this.picture = null; this.old = null; return; } if (now - (this.eyed || 0) < 900) return; this.eyed = now; const v = this.video, W = 32, H = 18, x = (this.eye ||= Object.assign(document.createElement('canvas'), { width: W, height: H }).getContext('2d', { willReadFrequently: true }));
+    x.imageSmoothingEnabled = false; x.drawImage(v, 0, 0, W, H); const d = x.getImageData(0, 0, W, H).data, old = this.old; let bright = 0, same = !!old; for (let i = 0; i < d.length; i += 4) { if (d[i] + d[i + 1] + d[i + 2] > 66) bright++; if (same && (d[i] !== old[i] || d[i + 1] !== old[i + 1])) same = false; }
+    this.old = d; this.stills = same ? (this.stills || 0) + 1 : 0; this.blacks = bright < W * H * 0.02 ? (this.blacks || 0) + 1 : 0; const p = this.blacks > 2 ? 'black' : this.stills > 4 ? 'still' : null; if (p || this.picture !== 'slow') this.picture = p;
   }
   /** One small copy of the camera picture, the long side `size` pixels. */
   async shrink() {

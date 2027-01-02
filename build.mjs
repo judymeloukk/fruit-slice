@@ -13,7 +13,7 @@ const base = { bundle: true, write: false, minify: !debug, target: 'chrome110', 
 const swap = (s, a, c) => { if (s.split(a).length !== 2) throw new Error('not found once: ' + a); return s.replace(a, () => c); };
 
 // The hand tracking runs in workers. Their code travels inside the main script as text.
-const worker = (await esbuild.build({ ...base, entryPoints: ['src/worker.js'] })).outputFiles[0].text;
+const worker = (await esbuild.build({ ...base, entryPoints: ['src/worker.js'], define: { __DEBUG__: String(debug) } })).outputFiles[0].text;
 const workerCode = { name: 'worker', setup(b) {
   b.onResolve({ filter: /^worker:code$/ }, () => ({ path: 'w', namespace: 'w' }));
   b.onLoad({ filter: /.*/, namespace: 'w' }, () => ({ contents: worker, loader: 'text' }));

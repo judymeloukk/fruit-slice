@@ -10,8 +10,8 @@ const WINDOW = 2000, CALM = 3500; // judge every two seconds, and not while some
 const SLOW = [220, 450]; // ms for one look at an empty picture, measured while the game loads (a normal computer: 40 to 130)
 
 export class Pace {
-  /** onChange(level) when the device turns out to be slower than it looked. */
-  constructor(onChange) { this.onChange = onChange; this.level = !IPHONE && (CORES <= 2 || MEMORY <= 2) ? 2 : PHONE || CORES <= 4 || MEMORY < 4 ? 1 : 0; this.guess = this.level; this.good = 0; this.verdicts = []; this.from = Infinity; this.clear(); }
+  /** `soft`: no graphics card. onChange(level) when the device turns out to be slower than it looked. */
+  constructor(soft, onChange) { this.onChange = onChange; this.level = !IPHONE && (CORES <= 2 || MEMORY <= 2) ? 2 : soft || PHONE || CORES <= 4 || MEMORY < 4 ? 1 : 0; this.guess = this.level; this.good = 0; this.verdicts = []; this.from = Infinity; this.clear(); }
   clear() { this.screens = this.shots = this.stalls = this.gaps = 0; }
   set(level) { level = Math.min(2, level); if (this.fixed || level <= this.level) return; this.move(level); }
   move(level) { this.level = level; this.verdicts = []; this.good = 0; this.rest(); this.onChange(level); }
